@@ -15,6 +15,16 @@ const typeFilter = ref('');
 const sosCityFilter = ref('');
 const b2bVisible = ref(true);
 const myCity = ref('');
+const myCountry = ref('');
+
+// Autocomplétion combinée (Nom de structure + Lieu OpenStreetMap)
+const selectedOsmLocation = ref(null); // { label, city, lat, lon }
+const osmSuggestions = ref([]);
+const osmLoading = ref(false);
+const showAutocomplete = ref(false);
+const locatingMe = ref(false);
+let autocompleteDebounce = null;
+let osmAbortController = null;
 
 const directory = ref([]);
 const conversations = ref([]);
@@ -71,7 +81,13 @@ async function fetchState(silent = false) {
     if (!silent) loading.value = true;
     try {
         const params = new URLSearchParams();
-        if (searchQuery.value.trim()) params.set('q', searchQuery.value.trim());
+        if (selectedOsmLocation.value) {
+            params.set('lat', String(selectedOsmLocation.value.lat));
+            params.set('lon', String(selectedOsmLocation.value.lon));
+            params.set('location_label', selectedOsmLocation.value.city || selectedOsmLocation.value.label || '');
+        } else if (searchQuery.value.trim()) {
+            params.set('q', searchQuery.value.trim());
+        }
         if (typeFilter.value) params.set('type', typeFilter.value);
         if (sosCityFilter.value.trim()) params.set('sos_city', sosCityFilter.value.trim());
         if (activeConvId.value) params.set('conversation_id', String(activeConvId.value));
@@ -85,6 +101,7 @@ async function fetchState(silent = false) {
 
         b2bVisible.value = Boolean(data.b2b_directory_visible);
         myCity.value = data.my_city || '';
+        myCountry.value = data.my_country || '';
         if (!sosForm.value.city && myCity.value) sosForm.value.city = myCity.value;
         directory.value = data.directory || [];
         conversations.value = data.conversations || [];
@@ -341,7 +358,103 @@ function categoryBadge(cat) {
     }[cat] || { label: cat, cls: 'bg-secondary' };
 }
 
-watch([searchQuery, typeFilter, sosCityFilter], () => fetchState(true));
+async function fetchOsmSuggestions(q) {
+    if (osmAbortController) osmAbortController.abort();
+    if (!q || q.length < 2) {
+        osmSuggestions.value = [];
+        osmLoading.value = false;
+        return;
+    }
+
+    osmAbortController = new AbortController();
+    osmLoading.value = true;
+    try {
+        const params = new URLSearchParams({ q });
+        if (myCountry.value) params.set('country', myCountry.value);
+        const res = await fetch(`/api/geocode/search?${params.toString()}`, {
+            headers: { Accept: 'application/json' },
+            signal: osmAbortController.signal,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        osmSuggestions.value = (data?.results || []).slice(0, 5);
+    } catch {
+        // aborted or network error
+    } finally {
+        osmLoading.value = false;
+    }
+}
+
+function onSearchInput() {
+    if (selectedOsmLocation.value) {
+        selectedOsmLocation.value = null;
+    }
+    const q = searchQuery.value.trim();
+    showAutocomplete.value = q.length >= 1;
+
+    if (autocompleteDebounce) clearTimeout(autocompleteDebounce);
+    autocompleteDebounce = setTimeout(() => {
+        fetchState(true);
+        fetchOsmSuggestions(q);
+    }, 280);
+}
+
+function selectOsmPlace(place) {
+    selectedOsmLocation.value = {
+        label: place.label || place.city || '',
+        city: place.city || place.label || '',
+        lat: Number(place.lat),
+        lon: Number(place.lon),
+    };
+    searchQuery.value = place.city || place.label || '';
+    showAutocomplete.value = false;
+    osmSuggestions.value = [];
+    fetchState(true);
+}
+
+function selectStructureFromAutocomplete(partner) {
+    showAutocomplete.value = false;
+    openPartner(partner.id);
+}
+
+function clearOsmFilter() {
+    selectedOsmLocation.value = null;
+    searchQuery.value = '';
+    osmSuggestions.value = [];
+    showAutocomplete.value = false;
+    fetchState(true);
+}
+
+function locateAroundMe() {
+    if (!navigator.geolocation || locatingMe.value) return;
+    locatingMe.value = true;
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            selectedOsmLocation.value = {
+                label: 'Autour de ma position GPS',
+                city: '',
+                lat: pos.coords.latitude,
+                lon: pos.coords.longitude,
+            };
+            searchQuery.value = 'Autour de moi';
+            showAutocomplete.value = false;
+            locatingMe.value = false;
+            fetchState(true);
+        },
+        () => {
+            locatingMe.value = false;
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+    );
+}
+
+function hideAutocompleteDelayed() {
+    setTimeout(() => {
+        showAutocomplete.value = false;
+    }, 180);
+}
+
+watch([typeFilter, sosCityFilter], () => fetchState(true));
 
 onMounted(() => {
     fetchState(false);
@@ -491,9 +604,96 @@ onBeforeUnmount(() => {
                 <div class="card border-0 shadow-sm">
                     <div class="card-header bg-white py-2 px-3">
                         <div class="fw-bold small mb-2"><i class="bi bi-building-check text-success me-1"></i>Annuaire Garages &amp; Centres Techniques</div>
-                        <div class="d-flex gap-1">
-                            <input v-model="searchQuery" type="search" class="form-control form-control-sm" placeholder="Nom ou ville..." />
-                            <select v-model="typeFilter" class="form-select form-select-sm no-select2" style="max-width: 135px;">
+                        <div class="d-flex gap-1 align-items-start">
+                            <div class="position-relative flex-grow-1">
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text bg-white border-end-0 text-muted px-2">
+                                        <i class="bi" :class="selectedOsmLocation ? 'bi-geo-alt-fill text-primary' : 'bi-search'"></i>
+                                    </span>
+                                    <input
+                                        v-model="searchQuery"
+                                        type="text"
+                                        class="form-control border-start-0"
+                                        placeholder="Structure ou lieu (OpenStreetMap)..."
+                                        autocomplete="off"
+                                        @input="onSearchInput"
+                                        @focus="showAutocomplete = searchQuery.trim().length >= 1"
+                                        @blur="hideAutocompleteDelayed"
+                                    />
+                                    <button
+                                        v-if="searchQuery || selectedOsmLocation"
+                                        type="button"
+                                        class="btn btn-outline-secondary px-2"
+                                        title="Effacer"
+                                        @click="clearOsmFilter"
+                                    >
+                                        <i class="bi bi-x-lg"></i>
+                                    </button>
+                                    <button
+                                        v-else
+                                        type="button"
+                                        class="btn btn-outline-primary px-2"
+                                        title="Chercher autour de ma position GPS"
+                                        :disabled="locatingMe"
+                                        @click="locateAroundMe"
+                                    >
+                                        <span v-if="locatingMe" class="spinner-border spinner-border-sm"></span>
+                                        <i v-else class="bi bi-crosshair"></i>
+                                    </button>
+                                </div>
+
+                                <!-- Menu d'autocomplétion combiné (Structures + OpenStreetMap) -->
+                                <div
+                                    v-if="showAutocomplete && (directory.length || osmSuggestions.length || osmLoading)"
+                                    class="position-absolute start-0 end-0 mt-1 bg-white border rounded-3 shadow-lg overflow-hidden"
+                                    style="z-index: 1060; max-height: 300px; overflow-y: auto;"
+                                >
+                                    <!-- Suggestions par nom de structure -->
+                                    <template v-if="directory.length">
+                                        <div class="px-2 py-1 bg-light border-bottom text-muted fw-semibold" style="font-size: 0.7rem;">
+                                            <i class="bi bi-building me-1 text-success"></i>Structures partenaires ({{ directory.length }})
+                                        </div>
+                                        <button
+                                            v-for="p in directory.slice(0, 5)"
+                                            :key="'ac-p-' + p.id"
+                                            type="button"
+                                            class="w-100 text-start btn btn-sm btn-link text-decoration-none text-dark px-2 py-2 border-bottom d-flex justify-content-between align-items-center gap-2"
+                                            @mousedown.prevent="selectStructureFromAutocomplete(p)"
+                                        >
+                                            <div class="min-w-0">
+                                                <div class="fw-semibold text-truncate" style="font-size: 0.8rem;">{{ p.name }}</div>
+                                                <div class="text-muted text-truncate" style="font-size: 0.7rem;">
+                                                    {{ p.type_label }}<span v-if="p.formatted_location"> • {{ p.formatted_location }}</span>
+                                                </div>
+                                            </div>
+                                            <span class="badge bg-primary-subtle text-primary rounded-pill flex-shrink-0">Écrire</span>
+                                        </button>
+                                    </template>
+
+                                    <!-- Suggestions de lieux OpenStreetMap -->
+                                    <div class="px-2 py-1 bg-light border-bottom text-muted fw-semibold d-flex justify-content-between align-items-center" style="font-size: 0.7rem;">
+                                        <span><i class="bi bi-geo-alt-fill me-1 text-primary"></i>Rechercher via OpenStreetMap</span>
+                                        <span v-if="osmLoading" class="spinner-border spinner-border-sm text-primary" style="width: 11px; height: 11px;"></span>
+                                    </div>
+                                    <template v-if="osmSuggestions.length">
+                                        <button
+                                            v-for="(place, idx) in osmSuggestions"
+                                            :key="'ac-osm-' + idx"
+                                            type="button"
+                                            class="w-100 text-start btn btn-sm btn-link text-decoration-none text-dark px-2 py-2 border-bottom d-flex align-items-start gap-2"
+                                            @mousedown.prevent="selectOsmPlace(place)"
+                                        >
+                                            <i class="bi bi-pin-map text-primary mt-1 flex-shrink-0"></i>
+                                            <span class="small text-truncate">{{ place.label }}</span>
+                                        </button>
+                                    </template>
+                                    <div v-else-if="!osmLoading" class="px-2 py-2 text-muted small">
+                                        Aucun lieu OpenStreetMap trouvé.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <select v-model="typeFilter" class="form-select form-select-sm no-select2" style="max-width: 120px;">
                                 <option value="">Tous types</option>
                                 <option value="garage">Garages</option>
                                 <option value="centre_technique">Centres Tech.</option>
@@ -501,17 +701,27 @@ onBeforeUnmount(() => {
                                 <option value="boutique_pieces">Pièces</option>
                             </select>
                         </div>
+
+                        <div v-if="selectedOsmLocation" class="mt-2 d-flex align-items-center justify-content-between gap-2 bg-primary-subtle text-primary rounded-pill px-2 py-1" style="font-size: 0.72rem;">
+                            <span class="text-truncate">
+                                <i class="bi bi-geo-alt-fill me-1"></i>Zone OSM : <strong>{{ selectedOsmLocation.label }}</strong>
+                            </span>
+                            <button type="button" class="btn-close btn-close-sm" style="font-size: 0.55rem;" @click="clearOsmFilter"></button>
+                        </div>
                     </div>
                     <div class="list-group list-group-flush" style="max-height: 260px; overflow-y: auto;">
                         <div v-if="!directory.length" class="p-3 text-muted small text-center">
-                            Aucun établissement partenaire trouvé.
+                            Aucun établissement partenaire trouvé<span v-if="selectedOsmLocation"> dans cette zone OpenStreetMap</span>.
                         </div>
                         <div v-for="p in directory" :key="p.id" class="list-group-item py-2 px-3 d-flex justify-content-between align-items-center gap-2">
                             <div class="min-w-0">
                                 <div class="fw-semibold small text-truncate">{{ p.name }}</div>
                                 <div class="text-muted" style="font-size: 0.72rem;">
                                     <span class="badge bg-light text-dark border me-1">{{ p.type_label }}</span>
-                                    <span v-if="p.city">{{ p.city }}</span>
+                                    <span v-if="p.formatted_location || p.city">{{ p.formatted_location || p.city }}</span>
+                                    <span v-if="p.distance_km !== null && p.distance_km !== undefined" class="badge bg-primary-subtle text-primary ms-1">
+                                        <i class="bi bi-geo-alt me-1"></i>{{ p.distance_km }} km
+                                    </span>
                                 </div>
                             </div>
                             <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 text-nowrap" @click="openPartner(p.id)">

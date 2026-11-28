@@ -47,35 +47,82 @@ class B2bNetworkController extends Controller
         $typeFilter = trim((string) $request->query('type', ''));
         $sosCityFilter = trim((string) $request->query('sos_city', ''));
         $activeConvId = (int) $request->query('conversation_id', 0);
+        $latParam = $request->query('lat');
+        $lonParam = $request->query('lon');
+        $hasCoords = is_numeric($latParam) && is_numeric($lonParam);
+        $filterLat = $hasCoords ? (float) $latParam : null;
+        $filterLon = $hasCoords ? (float) $lonParam : null;
+        $locationLabel = trim((string) $request->query('location_label', ''));
 
         $blockedIds = TenantNetworkBlock::where('blocker_tenant_id', $myId)->pluck('blocked_tenant_id')->all();
         $blockedByIds = TenantNetworkBlock::where('blocked_tenant_id', $myId)->pluck('blocker_tenant_id')->all();
         $excludedIds = array_unique(array_merge([$myId], $blockedIds, $blockedByIds));
 
-        // 1) Annuaire des établissements partenaires visibles (hors bloqués)
-        $directory = Tenant::query()
+        // 1) Annuaire des établissements partenaires visibles (hors bloqués) — recherche par nom ou proximité OpenStreetMap
+        $directoryQuery = Tenant::query()
             ->whereNotIn('id', $excludedIds)
             ->where('b2b_directory_visible', true)
             ->whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
-            ->when($typeFilter !== '', fn ($q) => $q->where('type', $typeFilter))
-            ->when($search !== '', function ($q) use ($search) {
-                $q->where(function ($sub) use ($search) {
-                    $sub->where('name', 'like', "%{$search}%")
-                        ->orWhere('city', 'like', "%{$search}%")
-                        ->orWhere('country', 'like', "%{$search}%");
-                });
-            })
+            ->when($typeFilter !== '', fn ($q) => $q->where('type', $typeFilter));
+
+        if (! $hasCoords && $search !== '') {
+            $directoryQuery->where(function ($sub) use ($search) {
+                $sub->where('name', 'like', "%{$search}%")
+                    ->orWhere('city', 'like', "%{$search}%")
+                    ->orWhere('formatted_location', 'like', "%{$search}%")
+                    ->orWhere('country', 'like', "%{$search}%");
+            });
+        }
+
+        $rawDirectory = $directoryQuery
             ->orderBy('name')
-            ->limit(60)
-            ->get(['id', 'name', 'type', 'city', 'country'])
-            ->map(fn (Tenant $t) => [
-                'id' => $t->id,
-                'name' => $t->name,
-                'type' => $t->type,
-                'type_label' => $this->typeLabel($t->type),
-                'city' => $t->city,
-                'country' => $t->country,
-            ])
+            ->limit($hasCoords ? 200 : 60)
+            ->get(['id', 'name', 'type', 'city', 'formatted_location', 'country', 'latitude', 'longitude']);
+
+        $locationTokens = $locationLabel !== ''
+            ? array_values(array_filter(array_map('trim', preg_split('/[,\-]/', mb_strtolower($locationLabel))), fn ($s) => mb_strlen($s) >= 3))
+            : [];
+
+        $directory = $rawDirectory
+            ->map(function (Tenant $t) use ($hasCoords, $filterLat, $filterLon) {
+                $distanceKm = null;
+                if ($hasCoords && $t->latitude !== null && $t->longitude !== null) {
+                    $distanceKm = $this->haversineKm($filterLat, $filterLon, (float) $t->latitude, (float) $t->longitude);
+                }
+
+                return [
+                    'id' => $t->id,
+                    'name' => $t->name,
+                    'type' => $t->type,
+                    'type_label' => $this->typeLabel($t->type),
+                    'city' => $t->city,
+                    'formatted_location' => $t->formatted_location ?: $t->city,
+                    'country' => $t->country,
+                    'latitude' => $t->latitude !== null ? (float) $t->latitude : null,
+                    'longitude' => $t->longitude !== null ? (float) $t->longitude : null,
+                    'distance_km' => $distanceKm !== null ? round($distanceKm, 1) : null,
+                ];
+            })
+            ->when($hasCoords, function ($collection) use ($locationTokens) {
+                return $collection
+                    ->filter(function (array $item) use ($locationTokens) {
+                        if ($item['distance_km'] !== null && $item['distance_km'] <= 80.0) {
+                            return true;
+                        }
+                        if (! empty($locationTokens)) {
+                            $haystack = mb_strtolower(trim(($item['city'] ?? '').' '.($item['formatted_location'] ?? '')));
+                            foreach ($locationTokens as $tok) {
+                                if ($haystack !== '' && str_contains($haystack, $tok)) {
+                                    return true;
+                                }
+                            }
+                        }
+
+                        return false;
+                    })
+                    ->sortBy(fn (array $item) => $item['distance_km'] ?? 99999.0);
+            })
+            ->take(60)
             ->values();
 
         // 2) Mes conversations B2B actives avec compteurs non lus
@@ -207,6 +254,7 @@ class B2bNetworkController extends Controller
             'ok' => true,
             'my_tenant_id' => $myId,
             'my_city' => $tenant->city ?? '',
+            'my_country' => $tenant->country ?? '',
             'b2b_directory_visible' => (bool) $tenant->b2b_directory_visible,
             'total_unread' => (int) $unreadCounts->sum(),
             'directory' => $directory,
@@ -635,6 +683,17 @@ class B2bNetworkController extends Controller
         }
 
         return null;
+    }
+
+    private function haversineKm(float $lat1, float $lon1, float $lat2, float $lon2): float
+    {
+        $earthRadiusKm = 6371.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLon = deg2rad($lon2 - $lon1);
+        $a = sin($dLat / 2) ** 2
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLon / 2) ** 2;
+
+        return $earthRadiusKm * 2 * atan2(sqrt($a), sqrt(1 - $a));
     }
 
     private function typeLabel(?string $type): string
