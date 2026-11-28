@@ -387,8 +387,8 @@ function submit() {
                                     placeholder="6XX XXX XXX"
                                     required
                                 />
-                                <div v-if="form.errors.phone" class="invalid-feedback">{{ form.errors.phone }}</div>
                             </div>
+                            <div v-if="form.errors.phone" class="invalid-feedback d-block">{{ form.errors.phone }}</div>
                             <div class="form-text small">{{ t('otp.whatsappHint') }}</div>
                         </div>
 

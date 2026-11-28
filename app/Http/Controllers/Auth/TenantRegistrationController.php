@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
@@ -85,15 +86,36 @@ class TenantRegistrationController extends Controller
         }
 
         $code = $this->generateOtpCode();
+        $channel = 'whatsapp';
+        $flashType = 'success';
+        $flashMessage = 'Un code de confirmation à 5 caractères vient d\'être envoyé sur votre WhatsApp.';
+
         $sendResult = $greenApi->sendMessage(
             $data['phone'],
             "MboaCar : Votre code de vérification est {$code}. Ce code est valable pendant 5 minutes."
         );
 
         if (! $sendResult['ok']) {
-            return back()->withErrors([
-                'phone' => $sendResult['error'] ?? 'Impossible d\'envoyer le code WhatsApp.',
-            ]);
+            // Bascule automatique vers l'envoi du code OTP par e-mail (ex: quota Green-API 466 ou service indisponible)
+            try {
+                $email = $data['email'];
+                $garageName = $data['garage_name'] ?? 'MboaCar';
+                Mail::to($email)->send(new RegistrationOtpMail($code, $garageName));
+
+                $channel = 'email';
+                $flashType = 'warning';
+                $flashMessage = "WhatsApp est momentanément indisponible. Un code de confirmation à 5 caractères vient d'être envoyé à votre adresse e-mail ({$email}).";
+            } catch (\Throwable $e) {
+                Log::error('Registration OTP email fallback failed', [
+                    'email' => $data['email'] ?? null,
+                    'whatsapp_error' => $sendResult['error'] ?? null,
+                    'mail_error' => $e->getMessage(),
+                ]);
+
+                return back()->withErrors([
+                    'phone' => $sendResult['error'] ?? 'Impossible d\'envoyer le code de vérification pour le moment.',
+                ]);
+            }
         }
 
         $request->session()->put('pending_registration', [
@@ -102,12 +124,12 @@ class TenantRegistrationController extends Controller
             'otp_expires_at' => now()->addMinutes(5)->timestamp,
             'resend_available_at' => now()->addMinutes(2)->timestamp,
             'attempts' => 0,
-            'channel' => 'whatsapp',
+            'channel' => $channel,
             'verified' => false,
         ]);
 
         return redirect()->route('register.otp')
-            ->with('success', 'Un code de confirmation à 5 caractères vient d\'être envoyé sur votre WhatsApp.');
+            ->with($flashType, $flashMessage);
     }
 
     public function showOtp(Request $request): Response|RedirectResponse
@@ -217,11 +239,19 @@ class TenantRegistrationController extends Controller
                 "MboaCar : Votre nouveau code de vérification est {$newCode}. Valable pendant 5 minutes."
             );
             if (! $sendResult['ok']) {
-                return back()->withErrors([
-                    'code' => $sendResult['error'] ?? 'Impossible de renvoyer le code WhatsApp.',
-                ]);
+                try {
+                    $email = $pending['data']['email'];
+                    Mail::to($email)->send(new RegistrationOtpMail($newCode, $pending['data']['garage_name'] ?? 'MboaCar'));
+                    $pending['channel'] = 'email';
+                    $successMsg = "WhatsApp indisponible : un nouveau code de confirmation a été envoyé par e-mail à {$email}.";
+                } catch (\Throwable) {
+                    return back()->withErrors([
+                        'code' => $sendResult['error'] ?? 'Impossible de renvoyer le code WhatsApp.',
+                    ]);
+                }
+            } else {
+                $successMsg = 'Un nouveau code de confirmation a été envoyé sur votre WhatsApp.';
             }
-            $successMsg = 'Un nouveau code de confirmation a été envoyé sur votre WhatsApp.';
         }
 
         $pending['otp_hash'] = Hash::make($newCode);

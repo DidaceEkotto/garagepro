@@ -180,8 +180,17 @@ class GreenApiService
                 'body' => $response->body(),
             ]);
 
+            if ($response->status() === 466) {
+                return [
+                    'ok' => false,
+                    'status' => 466,
+                    'error' => 'Quota mensuel WhatsApp (Green-API) atteint. Passage automatique par e-mail recommandé.',
+                ];
+            }
+
             return [
                 'ok' => false,
+                'status' => $response->status(),
                 'error' => "Échec de l'envoi WhatsApp (code {$response->status()}). Vérifiez le numéro ou réessayez.",
             ];
         } catch (\Throwable $e) {
