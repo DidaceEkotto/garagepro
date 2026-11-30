@@ -3,6 +3,7 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="google-site-verification" content="GmtP8LNBhuVYcmrLnFvBiIZ6WbPNDoxiwhe6X6ncLW0" />
 
         <title>{{ config('app.name', 'Laravel') }}</title>
 
