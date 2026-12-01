@@ -200,6 +200,8 @@ class HandleInertiaRequests extends Middleware
                 'country' => $tenant->country ?? 'CM',
                 'dialCode' => $tenantDialCode,
                 'status' => $tenant->status,
+                'isAmbassador' => (bool) $tenant->is_ambassador,
+                'ambassadorNote' => $tenant->ambassador_note,
                 'isReadOnly' => $tenant->isReadOnly(),
                 'isInTrialGrace' => $tenant->isInTrialGrace(),
                 'isInSubscriptionGrace' => $tenant->isInSubscriptionGrace(),

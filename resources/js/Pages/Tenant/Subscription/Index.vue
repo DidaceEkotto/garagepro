@@ -45,6 +45,21 @@ function fmt(n) {
             <p class="text-muted small mb-0">Gestion de votre formule mensuelle, paiements SaSPay et historique des souscriptions</p>
         </div>
 
+        <div v-if="tenant?.isAmbassador && !tenant?.isReadOnly && tenant?.status === 'trialing'" class="alert border-0 shadow-sm mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2" style="background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%); color: #78350f;">
+            <div>
+                <i class="bi bi-award-fill me-2 fs-5 align-middle text-warning-emphasis"></i>
+                <strong>Compte Partenaire Ambassadeur :</strong>
+                Votre établissement bénéficie d'un accès complet offert
+                <template v-if="tenant?.trialEndsAt">
+                    jusqu'au <strong>{{ new Date(tenant.trialEndsAt).toLocaleDateString('fr-FR') }}</strong>
+                </template>
+                pour toute votre équipe.
+            </div>
+            <span class="badge bg-warning text-dark px-3 py-2 rounded-pill fw-bold">
+                <i class="bi bi-stars me-1"></i>Ambassadeur
+            </span>
+        </div>
+
         <div v-if="tenant?.isReadOnly" class="alert alert-danger border-0 shadow-sm mb-4">
             <i class="bi bi-lock-fill me-2"></i>
             <strong>Compte en mode lecture seule :</strong>
@@ -64,9 +79,16 @@ function fmt(n) {
         <div class="card border-0 shadow-sm mb-4">
             <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3 p-4">
                 <div>
-                    <div class="fw-bold mb-1">
-                        Statut actuel :
-                        <span class="badge" :class="tenant?.isReadOnly ? 'bg-danger' : 'bg-primary'">{{ tenant?.status }}</span>
+                    <div class="fw-bold mb-1 d-flex flex-wrap align-items-center gap-2">
+                        <span>Statut actuel :</span>
+                        <span v-if="tenant?.isAmbassador && tenant?.status === 'trialing' && !tenant?.isReadOnly" class="badge bg-warning text-dark">
+                            <i class="bi bi-award-fill me-1"></i>Partenaire Ambassadeur
+                        </span>
+                        <span v-else class="badge" :class="tenant?.isReadOnly ? 'bg-danger' : 'bg-primary'">{{ tenant?.status }}</span>
+                    </div>
+                    <div v-if="tenant?.status === 'trialing' && tenant?.trialEndsAt" class="text-muted small mt-1">
+                        {{ tenant?.isAmbassador ? 'Accès offert jusqu\'au :' : 'Fin de la période d\'essai :' }}
+                        <strong>{{ new Date(tenant.trialEndsAt).toLocaleDateString('fr-FR') }}</strong>
                     </div>
                     <div class="text-muted small">Tarif mensuel tout inclus : {{ fmt(monthlyPrice) }} FCFA / mois</div>
                     <div v-if="referralDiscount > 0" class="text-success small fw-semibold mt-1">

@@ -39,6 +39,8 @@ class Tenant extends Model
         'longitude',
         'formatted_location',
         'status',
+        'is_ambassador',
+        'ambassador_note',
         'b2b_directory_visible',
         'sos_enabled',
         'sos_radius_km',
@@ -59,6 +61,7 @@ class Tenant extends Model
         return [
             'latitude' => 'float',
             'longitude' => 'float',
+            'is_ambassador' => 'boolean',
             'b2b_directory_visible' => 'boolean',
             'sos_enabled' => 'boolean',
             'sos_radius_km' => 'integer',

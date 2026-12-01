@@ -118,6 +118,16 @@ class PlatformDashboard extends Component
     public string $bannerButtonUrl = '';
 
     public ?int $selectedAffiliateLinkId = null;
+
+    // Gestion Ambassadeur & jours gratuits personnalisés par compte
+    public ?int $ambassadorModalTenantId = null;
+    public string $ambassadorModalTenantName = '';
+    public string $ambassadorModalMode = 'add_days';
+    public int $ambassadorDays = 30;
+    public string $ambassadorEndDate = '';
+    public bool $ambassadorFlag = true;
+    public string $ambassadorNote = '';
+    public bool $ambassadorNotifyOwner = true;
     public string $affiliateBlockReason = '';
     public $bannerImage = null;
 
@@ -373,6 +383,143 @@ class PlatformDashboard extends Component
 
         AuditLog::record('admin.trial_extended', subject: $tenant, actor: Auth::guard('admin')->user(), tenantId: $tenant->id, metadata: ['days' => $days]);
         $this->feedbackMessage = "Essai prolongé de {$days} jours pour {$tenant->name}.";
+    }
+
+    public function openAmbassadorModal(int $tenantId): void
+    {
+        $this->authorizeSection('tenants');
+
+        $tenant = Tenant::findOrFail($tenantId);
+        $this->ambassadorModalTenantId = $tenant->id;
+        $this->ambassadorModalTenantName = $tenant->name;
+        $this->ambassadorModalMode = 'add_days';
+        $this->ambassadorDays = 30;
+        $base = ($tenant->trial_ends_at && $tenant->trial_ends_at->isFuture()) ? $tenant->trial_ends_at : now();
+        $this->ambassadorEndDate = $base->copy()->addDays(30)->format('Y-m-d');
+        $this->ambassadorFlag = (bool) $tenant->is_ambassador || true;
+        $this->ambassadorNote = (string) ($tenant->ambassador_note ?? '');
+        $this->ambassadorNotifyOwner = true;
+    }
+
+    public function closeAmbassadorModal(): void
+    {
+        $this->ambassadorModalTenantId = null;
+        $this->ambassadorModalTenantName = '';
+    }
+
+    public function setAmbassadorQuickDays(int $days): void
+    {
+        $this->ambassadorModalMode = 'add_days';
+        $this->ambassadorDays = $days;
+    }
+
+    public function saveAmbassadorAccess(): void
+    {
+        $this->authorizeSection('tenants');
+
+        if (! $this->ambassadorModalTenantId) {
+            return;
+        }
+
+        $this->validate([
+            'ambassadorModalMode' => ['required', 'in:add_days,set_date'],
+            'ambassadorDays' => ['required', 'integer', 'min:-365', 'max:1825'],
+            'ambassadorEndDate' => ['nullable', 'date'],
+            'ambassadorNote' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $tenant = Tenant::with('users')->findOrFail($this->ambassadorModalTenantId);
+        $newTrialEnd = $tenant->trial_ends_at;
+        $dateChanged = false;
+
+        if ($this->ambassadorModalMode === 'set_date' && trim($this->ambassadorEndDate) !== '') {
+            $newTrialEnd = \Illuminate\Support\Carbon::parse($this->ambassadorEndDate)->endOfDay();
+            $dateChanged = true;
+        } elseif ($this->ambassadorModalMode === 'add_days' && $this->ambassadorDays !== 0) {
+            $base = ($tenant->trial_ends_at && $tenant->trial_ends_at->isFuture())
+                ? $tenant->trial_ends_at->copy()
+                : now();
+            $newTrialEnd = $base->addDays($this->ambassadorDays);
+            $dateChanged = true;
+        }
+
+        $updatePayload = [
+            'is_ambassador' => $this->ambassadorFlag,
+            'ambassador_note' => trim($this->ambassadorNote) !== '' ? trim($this->ambassadorNote) : null,
+        ];
+
+        if ($dateChanged && $newTrialEnd) {
+            $updatePayload['trial_ends_at'] = $newTrialEnd;
+            if ($newTrialEnd->isFuture() && $tenant->status !== Tenant::STATUS_ACTIVE) {
+                $updatePayload['status'] = Tenant::STATUS_TRIALING;
+                $updatePayload['grace_ends_at'] = null;
+            }
+        }
+
+        $tenant->update($updatePayload);
+
+        AuditLog::record(
+            'admin.ambassador_days_updated',
+            subject: $tenant,
+            actor: Auth::guard('admin')->user(),
+            tenantId: $tenant->id,
+            metadata: [
+                'mode' => $this->ambassadorModalMode,
+                'days' => $this->ambassadorDays,
+                'trial_ends_at' => $newTrialEnd?->toDateTimeString(),
+                'is_ambassador' => $this->ambassadorFlag,
+                'note' => $updatePayload['ambassador_note'],
+            ]
+        );
+
+        $notifiedChannels = [];
+        if ($this->ambassadorNotifyOwner && $dateChanged && $newTrialEnd && $newTrialEnd->isFuture()) {
+            $siteName = PlatformSetting::siteSettings()['name'] ?? 'MboaCar';
+            $baseDomain = config('garagepro.tenant_base_domain', 'mboacar.com');
+            $spaceUrl = "https://{$tenant->slug}.{$baseDomain}/tableau-de-bord";
+            $formattedDate = $newTrialEnd->format('d/m/Y');
+            $roleLabel = $this->ambassadorFlag ? 'Partenaire Ambassadeur' : 'client privilégié';
+            $daysInfo = ($this->ambassadorModalMode === 'add_days' && $this->ambassadorDays > 0)
+                ? "{$this->ambassadorDays} jours d'accès gratuit ont été ajoutés à votre espace"
+                : "votre accès gratuit a été prolongé";
+
+            $messageText = "Bonjour {$tenant->name},\n\n"
+                . "Félicitations ! En tant que {$roleLabel} {$siteName}, {$daysInfo} (valable jusqu'au {$formattedDate}) pour l'ensemble de votre équipe.\n\n"
+                . "Accédez directement à votre espace : {$spaceUrl}\n\n"
+                . "Merci pour votre confiance — L'équipe {$siteName}";
+
+            $email = trim((string) ($tenant->email ?: $tenant->users->first()?->email));
+            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                try {
+                    Mail::raw($messageText, function ($mail) use ($email, $siteName, $formattedDate) {
+                        $mail->to($email)
+                            ->subject("{$siteName} — Accès gratuit offert jusqu'au {$formattedDate}");
+                    });
+                    $notifiedChannels[] = 'E-mail';
+                } catch (\Throwable) {
+                    // Non bloquant
+                }
+            }
+
+            $phone = $this->resolveTenantPhone($tenant);
+            if ($phone) {
+                try {
+                    if (app(WhatsAppService::class)->sendMessage($phone, $messageText)) {
+                        $notifiedChannels[] = 'WhatsApp';
+                    }
+                } catch (\Throwable) {
+                    // Non bloquant
+                }
+            }
+        }
+
+        $notifSuffix = ! empty($notifiedChannels)
+            ? ' (gérant notifié par ' . implode(' & ', $notifiedChannels) . ')'
+            : '';
+        $endSuffix = $newTrialEnd ? " — accès gratuit jusqu'au {$newTrialEnd->format('d/m/Y')}" : '';
+        $this->feedbackMessage = "Compte {$tenant->name} mis à jour{$endSuffix}{$notifSuffix}.";
+
+        $this->closeAmbassadorModal();
     }
 
     public function impersonateTenant(int $tenantId): void
@@ -1478,6 +1625,7 @@ class PlatformDashboard extends Component
             'garage' => $allTenants->filter(fn ($t) => ($t->type ?? Tenant::TYPE_GARAGE) === Tenant::TYPE_GARAGE)->count(),
             'centre_technique' => $allTenants->where('type', Tenant::TYPE_TECHNICAL_CENTER)->count(),
             'assurance' => $allTenants->where('type', Tenant::TYPE_INSURANCE)->count(),
+            'ambassadors' => $allTenants->where('is_ambassador', true)->count(),
             'expiring_7d' => $expiringSoonCount,
         ];
 
@@ -1489,7 +1637,11 @@ class PlatformDashboard extends Component
                 return false;
             }
 
-            if ($this->tenantStatusFilter === 'expiring_7d') {
+            if ($this->tenantStatusFilter === 'ambassador') {
+                if (! $t->is_ambassador) {
+                    return false;
+                }
+            } elseif ($this->tenantStatusFilter === 'expiring_7d') {
                 if (empty($tenantMeta[$t->id]['can_remind'])) {
                     return false;
                 }

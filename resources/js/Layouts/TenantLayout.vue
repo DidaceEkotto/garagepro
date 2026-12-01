@@ -216,7 +216,10 @@ const subscriptionCountdown = computed(() => {
 
     const diffMs = new Date(targetIso).getTime() - nowTs.value;
     if (diffMs <= 0) {
-        return t.status === 'trialing' ? 'Essai expiré' : 'Abonnement expiré';
+        if (t.status === 'trialing') {
+            return t.isAmbassador ? 'Accès Ambassadeur expiré' : 'Essai expiré';
+        }
+        return 'Abonnement expiré';
     }
 
     const totalSec = Math.floor(diffMs / 1000);
@@ -224,7 +227,9 @@ const subscriptionCountdown = computed(() => {
     const hours = Math.floor((totalSec % 86400) / 3600);
     const mins = Math.floor((totalSec % 3600) / 60);
     const secs = totalSec % 60;
-    const prefix = t.status === 'trialing' ? 'Essai :' : 'Abonnement :';
+    const prefix = t.status === 'trialing'
+        ? (t.isAmbassador ? 'Ambassadeur :' : 'Essai :')
+        : 'Abonnement :';
 
     return `${prefix} ${days}j ${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
 });

@@ -215,4 +215,58 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertSame('+237699112233', $tenant->phone);
         $this->assertSame(7500, (int) $tenant->hourly_rate);
     }
+
+    public function test_admin_can_grant_custom_ambassador_days_to_single_tenant_and_login_has_back_link(): void
+    {
+        // 1. La page de connexion admin contient un bouton pour revenir sur le site
+        $this->get('/admin/login')
+            ->assertOk()
+            ->assertSee('Retour sur le site');
+
+        // 2. Attribution de jours gratuits Ambassadeur à un seul compte sans impacter un autre compte
+        [$targetTenant] = $this->createGarageTeam();
+        $targetTenant->update([
+            'status' => Tenant::STATUS_TRIALING,
+            'trial_ends_at' => now()->addDays(7),
+        ]);
+        $otherTenant = Tenant::create([
+            'name' => 'Autre Garage Standard',
+            'slug' => 'autre-garage-std',
+            'type' => Tenant::TYPE_GARAGE,
+            'email' => 'std@autre-garage.cm',
+            'status' => Tenant::STATUS_TRIALING,
+            'trial_ends_at' => now()->addDays(7),
+        ]);
+        $otherOriginalEnd = $otherTenant->trial_ends_at->copy();
+
+        $admin = \App\Models\Admin::create([
+            'name' => 'Super Admin Test',
+            'email' => 'superadmin-ambassador@mboacar.test',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'role' => \App\Models\Admin::ROLE_SUPER_ADMIN,
+            'is_active' => true,
+        ]);
+
+        \Livewire\Livewire::actingAs($admin, 'admin')
+            ->test(\App\Livewire\Admin\PlatformDashboard::class)
+            ->call('openAmbassadorModal', $targetTenant->id)
+            ->set('ambassadorDays', 90)
+            ->set('ambassadorFlag', true)
+            ->set('ambassadorNote', 'Garage pilote lancement Douala')
+            ->set('ambassadorNotifyOwner', false)
+            ->call('saveAmbassadorAccess')
+            ->assertHasNoErrors();
+
+        $targetTenant->refresh();
+        $otherTenant->refresh();
+
+        $this->assertTrue($targetTenant->is_ambassador);
+        $this->assertSame('Garage pilote lancement Douala', $targetTenant->ambassador_note);
+        $this->assertSame(Tenant::STATUS_TRIALING, $targetTenant->status);
+        $this->assertTrue($targetTenant->trial_ends_at->greaterThan(now()->addDays(85)));
+
+        // L'autre compte n'est pas affecté
+        $this->assertFalse((bool) $otherTenant->is_ambassador);
+        $this->assertEquals($otherOriginalEnd->timestamp, $otherTenant->trial_ends_at->timestamp);
+    }
 }

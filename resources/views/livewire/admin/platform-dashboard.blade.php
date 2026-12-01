@@ -598,6 +598,113 @@
                     </table>
                 </div>
             </div>
+
+            {{-- Modale Jours Gratuits Personnalisés & Statut Ambassadeur --}}
+            @if($ambassadorModalTenantId)
+                <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55); z-index: 1060;" role="dialog" aria-modal="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content border-0 shadow-lg rounded-4">
+                            <div class="modal-header border-bottom">
+                                <div>
+                                    <h5 class="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
+                                        <i class="bi bi-award-fill text-warning"></i>
+                                        Jours gratuits &amp; Ambassadeur
+                                    </h5>
+                                    <div class="small text-muted">{{ $ambassadorModalTenantName }} — n'affecte aucun autre compte</div>
+                                </div>
+                                <button type="button" class="btn-close" wire:click="closeAmbassadorModal" aria-label="Fermer"></button>
+                            </div>
+
+                            <form wire:submit.prevent="saveAmbassadorAccess">
+                                <div class="modal-body">
+                                    {{-- Mode de calcul --}}
+                                    <div class="btn-group w-100 mb-3" role="group">
+                                        <button
+                                            type="button"
+                                            wire:click="$set('ambassadorModalMode', 'add_days')"
+                                            class="btn btn-sm {{ $ambassadorModalMode === 'add_days' ? 'btn-primary' : 'btn-outline-secondary' }}"
+                                        >
+                                            <i class="bi bi-plus-circle me-1"></i>Ajouter / Ajuster des jours
+                                        </button>
+                                        <button
+                                            type="button"
+                                            wire:click="$set('ambassadorModalMode', 'set_date')"
+                                            class="btn btn-sm {{ $ambassadorModalMode === 'set_date' ? 'btn-primary' : 'btn-outline-secondary' }}"
+                                        >
+                                            <i class="bi bi-calendar-event me-1"></i>Date de fin exacte
+                                        </button>
+                                    </div>
+
+                                    @if($ambassadorModalMode === 'add_days')
+                                        <div class="mb-2">
+                                            <label class="form-label small fw-semibold mb-1">Raccourcis rapides</label>
+                                            <div class="d-flex flex-wrap gap-1">
+                                                @foreach([15 => '+15j', 30 => '+30j (1 mois)', 60 => '+60j (2 mois)', 90 => '+90j (3 mois)', 180 => '+180j (6 mois)', 365 => '+365j (1 an)'] as $dVal => $dLabel)
+                                                    <button
+                                                        type="button"
+                                                        wire:click="setAmbassadorQuickDays({{ $dVal }})"
+                                                        class="btn btn-sm {{ $ambassadorDays === $dVal ? 'btn-warning text-dark fw-bold' : 'btn-outline-secondary' }}"
+                                                    >
+                                                        {{ $dLabel }}
+                                                    </button>
+                                                @endforeach
+                                            </div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-semibold">Nombre de jours à ajouter (ou valeur négative pour réduire, 0 pour garder la date)</label>
+                                            <input type="number" wire:model="ambassadorDays" min="-365" max="1825" class="form-control" required>
+                                            @error('ambassadorDays')
+                                                <div class="text-danger small mt-1">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                    @else
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-semibold">Date exacte de fin d'accès gratuit</label>
+                                            <input type="date" wire:model="ambassadorEndDate" class="form-control" required>
+                                            @error('ambassadorEndDate')
+                                                <div class="text-danger small mt-1">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                    @endif
+
+                                    <div class="form-check form-switch mb-3 p-2 ps-5 rounded-3 bg-warning-subtle border border-warning-subtle">
+                                        <input id="ambassadorFlagSwitch" type="checkbox" wire:model="ambassadorFlag" class="form-check-input">
+                                        <label for="ambassadorFlagSwitch" class="form-check-label small fw-semibold text-dark">
+                                            <i class="bi bi-award-fill text-warning me-1"></i>Marquer comme Partenaire Ambassadeur
+                                        </label>
+                                        <div class="text-muted" style="font-size: 0.74rem;">
+                                            Affiche un badge doré dans `/admin` et un statut Partenaire Ambassadeur dans l'espace du garage.
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-semibold">Note / Motif interne (optionnel)</label>
+                                        <input type="text" wire:model="ambassadorNote" maxlength="255" class="form-control form-control-sm" placeholder="Ex : Garage pilote Douala — Ambassadeur lancement">
+                                        @error('ambassadorNote')
+                                            <div class="text-danger small mt-1">{{ $message }}</div>
+                                        @enderror
+                                    </div>
+
+                                    <div class="form-check">
+                                        <input id="ambassadorNotifyCheck" type="checkbox" wire:model="ambassadorNotifyOwner" class="form-check-input">
+                                        <label for="ambassadorNotifyCheck" class="form-check-label small">
+                                            Prévenir automatiquement le gérant par E-mail &amp; WhatsApp
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="modal-footer border-top">
+                                    <button type="button" class="btn btn-light btn-sm" wire:click="closeAmbassadorModal">Annuler</button>
+                                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold" wire:loading.attr="disabled">
+                                        <i class="bi bi-check-lg me-1"></i>Appliquer à ce compte
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            @endif
         @endif
 
         {{-- 3. MESSAGERIE --}}

@@ -38,6 +38,12 @@
 
                     <button type="submit" class="btn btn-dark w-100">Se connecter</button>
                 </form>
+
+                <div class="text-center mt-3 pt-3 border-top">
+                    <a href="{{ url('/') }}" class="btn btn-outline-secondary btn-sm w-100">
+                        <i class="bi bi-arrow-left me-1"></i>Retour sur le site
+                    </a>
+                </div>
             </div>
         </div>
     </div>
