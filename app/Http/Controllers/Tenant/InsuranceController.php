@@ -108,9 +108,20 @@ class InsuranceController extends Controller
                 ->values()
                 ->all();
 
+            $publicToken = $c->ensurePublicToken();
+            $trackingUrl = route('public.insurance_claim.show', ['token' => $publicToken]);
+            $clientPhoneDigits = preg_replace('/\D+/', '', (string) ($c->customer?->whatsapp_phone ?: $c->customer?->phone ?: ''));
+            $waText = rawurlencode("Bonjour {$c->customer?->name}, suivez l'évolution de votre sinistre {$c->claim_number} en direct ici : {$trackingUrl}");
+            $whatsappShareUrl = $clientPhoneDigits !== ''
+                ? "https://wa.me/{$clientPhoneDigits}?text={$waText}"
+                : "https://wa.me/?text={$waText}";
+
             return [
                 'id' => $c->id,
                 'claim_number' => $c->claim_number,
+                'public_token' => $publicToken,
+                'tracking_url' => $trackingUrl,
+                'whatsapp_share_url' => $whatsappShareUrl,
                 'incident_date' => $c->incident_date?->format('d/m/Y'),
                 'description' => $c->description,
                 'expert_name' => $c->expert_name,
@@ -414,9 +425,10 @@ class InsuranceController extends Controller
         if ($phone && $greenApi->isConfigured()) {
             try {
                 $plate = $claim->vehicle?->license_plate ?? '';
+                $trackingUrl = route('public.insurance_claim.show', ['token' => $claim->ensurePublicToken()]);
                 $greenApi->sendMessage(
                     $phone,
-                    "MboaCar Assurance : votre sinistre {$claim->claim_number} ({$plate}) a reçu un accord de prise en charge à {$share}% sur ".number_format($approved, 0, ',', ' ')." FCFA (franchise client : ".number_format($clientDeductible, 0, ',', ' ').' FCFA).'
+                    "MboaCar Assurance : votre sinistre {$claim->claim_number} ({$plate}) a reçu un accord de prise en charge à {$share}% sur ".number_format($approved, 0, ',', ' ')." FCFA (franchise client : ".number_format($clientDeductible, 0, ',', ' ')." FCFA).\nSuivez votre dossier en direct : {$trackingUrl}"
                 );
             } catch (\Throwable $e) {
                 Log::warning('Insurance claim approval WhatsApp failed (non-blocking)', ['error' => $e->getMessage()]);
@@ -486,6 +498,73 @@ class InsuranceController extends Controller
         $pdf = Pdf::loadView('pdf.insurance-claim', [
             'claim' => $claim,
             'tenant' => $tenantContext->getTenant(),
+        ]);
+
+        return $pdf->stream("sinistre-{$claim->claim_number}.pdf");
+    }
+
+    public function publicClaimShow(string $token): Response
+    {
+        $claim = InsuranceClaim::withoutTenantScope()
+            ->with([
+                'customer' => fn ($q) => $q->withoutTenantScope()->select('id', 'name'),
+                'vehicle' => fn ($q) => $q->withoutTenantScope()->select('id', 'license_plate', 'brand', 'model'),
+                'policy' => fn ($q) => $q->withoutTenantScope()->select('id', 'policy_number', 'insurer_name', 'coverage_type'),
+                'repairOrder' => fn ($q) => $q->withoutTenantScope()->select('id', 'order_number', 'public_token', 'status'),
+                'insuranceTenant:id,name',
+                'garageTenant:id,name',
+            ])
+            ->where('public_token', $token)
+            ->firstOrFail();
+
+        $roToken = $claim->repairOrder?->public_token;
+
+        return Inertia::render('Public/InsuranceClaimTracking', [
+            'claim' => [
+                'claim_number' => $claim->claim_number,
+                'incident_date' => $claim->incident_date?->format('d/m/Y'),
+                'status' => $claim->status,
+                'description' => $claim->description,
+                'expert_name' => $claim->expert_name,
+                'expert_notes' => $claim->expert_notes,
+                'estimated_amount' => (int) ($claim->estimated_amount ?? 0),
+                'approved_amount' => (int) ($claim->approved_amount ?? 0),
+                'insurance_share_percent' => (int) ($claim->insurance_share_percent ?? 0),
+                'client_deductible_amount' => (int) ($claim->client_deductible_amount ?? 0),
+                'insurer_name' => $claim->insuranceTenant?->name ?: $claim->policy?->insurer_name,
+                'policy_number' => $claim->policy?->policy_number,
+                'garage_name' => $claim->garageTenant?->name,
+                'repair_order_number' => $claim->repairOrder?->order_number,
+                'repair_order_tracking_url' => $roToken ? route('public.repair_order.tracking', ['token' => $roToken]) : null,
+                'vehicle' => $claim->vehicle ? [
+                    'license_plate' => $claim->vehicle->license_plate,
+                    'brand' => $claim->vehicle->brand,
+                    'model' => $claim->vehicle->model,
+                ] : null,
+            ],
+            'pdfUrl' => route('public.insurance_claim.pdf', ['token' => $token]),
+        ]);
+    }
+
+    public function publicClaimPdf(string $token): HttpResponse
+    {
+        $claim = InsuranceClaim::withoutTenantScope()
+            ->with([
+                'customer' => fn ($q) => $q->withoutTenantScope(),
+                'vehicle' => fn ($q) => $q->withoutTenantScope(),
+                'policy' => fn ($q) => $q->withoutTenantScope(),
+                'repairOrder' => fn ($q) => $q->withoutTenantScope(),
+                'insuranceTenant',
+                'garageTenant',
+            ])
+            ->where('public_token', $token)
+            ->firstOrFail();
+
+        $tenant = $claim->insuranceTenant ?: ($claim->garageTenant ?: Tenant::find($claim->tenant_id));
+
+        $pdf = Pdf::loadView('pdf.insurance-claim', [
+            'claim' => $claim,
+            'tenant' => $tenant,
         ]);
 
         return $pdf->stream("sinistre-{$claim->claim_number}.pdf");

@@ -3,7 +3,7 @@ import DatePickerInput from '@/Components/DatePickerInput.vue';
 import PwaInstallButton from '@/Components/PwaInstallButton.vue';
 import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const props = defineProps({
     authenticated: { type: Boolean, default: false },
@@ -17,6 +17,9 @@ const props = defineProps({
     repairOrders: { type: Array, default: () => [] },
     quotes: { type: Array, default: () => [] },
     invoices: { type: Array, default: () => [] },
+    technicalInspections: { type: Array, default: () => [] },
+    insurancePolicies: { type: Array, default: () => [] },
+    insuranceClaims: { type: Array, default: () => [] },
 });
 
 const page = usePage();
@@ -24,7 +27,47 @@ const flashSuccess = computed(() => page.props.flash?.success ?? null);
 const siteName = computed(() => page.props.app?.site?.name || 'MboaCar');
 const siteLogo = computed(() => page.props.app?.site?.logo_url || '/assets/images/logo.png');
 
-const activeTab = usePersistentTab('tab', 'vehicles', ['vehicles', 'quotes', 'orders', 'appointments', 'invoices', 'garages', 'profile']);
+const activeTab = usePersistentTab('tab', 'vehicles', ['vehicles', 'quotes', 'orders', 'technical', 'insurance', 'appointments', 'invoices', 'garages', 'profile']);
+
+const portalLastSync = ref(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+let portalPollId = null;
+
+onMounted(() => {
+    portalPollId = setInterval(() => {
+        if (!props.authenticated || document.hidden || !navigator.onLine) return;
+        router.reload({
+            only: ['repairOrders', 'quotes', 'appointments', 'invoices', 'technicalInspections', 'insurancePolicies', 'insuranceClaims'],
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                portalLastSync.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            },
+        });
+    }, 15000);
+});
+
+onBeforeUnmount(() => {
+    if (portalPollId) clearInterval(portalPollId);
+});
+
+function claimStatusLabel(status) {
+    const map = {
+        declare: 'Déclaré',
+        expertise: 'En expertise',
+        accord_prise_en_charge: 'Prise en charge accordée',
+        en_reparation: 'En réparation',
+        cloture: 'Clôturé',
+        refuse: 'Refusé',
+    };
+    return map[status] || status;
+}
+
+function verdictMeta(verdict) {
+    if (verdict === 'favorable') return { label: 'Favorable', cls: 'bg-success text-white' };
+    if (verdict === 'contre_visite') return { label: 'Contre-visite', cls: 'bg-warning text-dark' };
+    if (verdict === 'immobilisation') return { label: 'Immobilisation', cls: 'bg-danger text-white' };
+    return { label: verdict || 'En cours', cls: 'bg-primary text-white' };
+}
 
 const countryList = computed(() => {
     if (Array.isArray(props.countries) && props.countries.length > 0) {
@@ -348,6 +391,8 @@ const tabs = computed(() => [
     { id: 'vehicles', label: 'Véhicules', icon: 'bi-car-front-fill', count: props.vehicles.length },
     { id: 'quotes', label: 'Mes Devis', icon: 'bi-file-earmark-check-fill', count: props.quotes.length },
     { id: 'orders', label: 'Réparations', icon: 'bi-wrench-adjustable', count: props.repairOrders.length },
+    { id: 'technical', label: 'Visites Techniques', icon: 'bi-clipboard2-check-fill', count: props.technicalInspections.length },
+    { id: 'insurance', label: 'Assurances & Sinistres', icon: 'bi-shield-check', count: props.insuranceClaims.length + props.insurancePolicies.length },
     { id: 'appointments', label: 'Rendez-vous', icon: 'bi-calendar2-check-fill', count: props.appointments.length },
     { id: 'invoices', label: 'Factures', icon: 'bi-receipt-cutoff', count: props.invoices.length },
     { id: 'garages', label: 'Établissements', icon: 'bi-buildings-fill', count: props.garages.length },
@@ -371,6 +416,10 @@ const tabs = computed(() => [
                 </Link>
 
                 <div class="d-flex align-items-center gap-2">
+                    <span v-if="authenticated" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 d-none d-md-inline-flex align-items-center gap-1 small">
+                        <span class="rounded-circle bg-success d-inline-block" style="width: 7px; height: 7px;"></span>
+                        En direct · {{ portalLastSync }}
+                    </span>
                     <PwaInstallButton variant="emerald" size="sm" label="Installer l'app" :compact="true" />
                     <Link href="/" class="cp-nav-btn">
                         <i class="bi bi-house-door"></i>
@@ -854,6 +903,117 @@ const tabs = computed(() => [
                                     </tr>
                                 </tbody>
                             </table>
+                        </div>
+                    </section>
+
+                    <!-- TAB VISITES TECHNIQUES -->
+                    <section v-if="activeTab === 'technical'">
+                        <div v-if="!technicalInspections.length" class="cp-empty">
+                            <i class="bi bi-clipboard2-check"></i>
+                            <h3>Aucune visite technique enregistrée</h3>
+                            <p>Vos procès-verbaux de contrôle technique et dates d'échéance apparaîtront ici en direct.</p>
+                        </div>
+                        <div v-else class="row g-3">
+                            <div v-for="pv in technicalInspections" :key="pv.id" class="col-md-6">
+                                <div class="cp-panel h-100 d-flex flex-column justify-content-between">
+                                    <div>
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                            <div>
+                                                <div class="fw-bold text-dark">PV {{ pv.pv_number }}</div>
+                                                <div class="small text-muted">{{ pv.center_name }}<span v-if="pv.center_city"> · {{ pv.center_city }}</span></div>
+                                            </div>
+                                            <span class="badge" :class="verdictMeta(pv.verdict).cls">{{ verdictMeta(pv.verdict).label }}</span>
+                                        </div>
+                                        <div class="small text-muted mb-2">
+                                            <strong class="text-dark">{{ pv.vehicle_plate }}</strong> {{ pv.vehicle_label }}
+                                            <span v-if="pv.mileage"> · {{ new Intl.NumberFormat('fr-FR').format(pv.mileage) }} km</span>
+                                        </div>
+                                        <div class="small text-muted">
+                                            <div>Contrôle le : <strong>{{ pv.inspected_at || '—' }}</strong></div>
+                                            <div v-if="pv.expires_at">Valable jusqu'au : <strong class="text-success">{{ pv.expires_at }}</strong></div>
+                                            <div v-if="pv.counter_visit_deadline">Contre-visite avant le : <strong class="text-danger">{{ pv.counter_visit_deadline }}</strong></div>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2 mt-3 pt-2 border-top">
+                                        <a :href="pv.public_url" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+                                            <i class="bi bi-broadcast me-1"></i>Suivre / Voir le PV
+                                        </a>
+                                        <a :href="pv.pdf_url" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm">
+                                            <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- TAB ASSURANCES & SINISTRES -->
+                    <section v-if="activeTab === 'insurance'">
+                        <div v-if="!insurancePolicies.length && !insuranceClaims.length" class="cp-empty">
+                            <i class="bi bi-shield-check"></i>
+                            <h3>Aucune police ni sinistre enregistré</h3>
+                            <p>Vos contrats d'assurance auto et le suivi en direct de vos dossiers sinistres apparaîtront ici.</p>
+                        </div>
+                        <div v-else>
+                            <div v-if="insuranceClaims.length" class="mb-4">
+                                <h3 class="h6 fw-bold mb-3"><i class="bi bi-broadcast text-success me-2"></i>Suivi de mes sinistres en direct ({{ insuranceClaims.length }})</h3>
+                                <div class="row g-3">
+                                    <div v-for="c in insuranceClaims" :key="c.id" class="col-md-6">
+                                        <div class="cp-panel h-100 d-flex flex-column justify-content-between">
+                                            <div>
+                                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                    <div>
+                                                        <div class="fw-bold text-dark">{{ c.claim_number }}</div>
+                                                        <div class="small text-muted">{{ c.insurer_name || 'Assureur' }}<span v-if="c.garage_name"> · {{ c.garage_name }}</span></div>
+                                                    </div>
+                                                    <span class="badge" :class="c.status === 'refuse' ? 'bg-danger' : (c.status === 'cloture' ? 'bg-success' : 'bg-primary')">
+                                                        {{ claimStatusLabel(c.status) }}
+                                                    </span>
+                                                </div>
+                                                <div class="small text-muted mb-2">
+                                                    <strong class="text-dark">{{ c.vehicle_plate || '—' }}</strong>
+                                                    <span v-if="c.incident_date"> · Incident du {{ c.incident_date }}</span>
+                                                </div>
+                                                <div class="small">
+                                                    <div>Prise en charge : <strong class="text-success">{{ formatMoney(c.approved_amount) }}</strong><span v-if="c.insurance_share_percent"> ({{ c.insurance_share_percent }}%)</span></div>
+                                                    <div v-if="c.client_deductible_amount > 0">Franchise : <strong>{{ formatMoney(c.client_deductible_amount) }}</strong></div>
+                                                </div>
+                                            </div>
+                                            <div class="d-flex flex-wrap gap-2 mt-3 pt-2 border-top">
+                                                <a :href="c.tracking_url" target="_blank" rel="noopener" class="btn btn-success btn-sm">
+                                                    <i class="bi bi-broadcast me-1"></i>Suivre en direct
+                                                </a>
+                                                <a :href="c.pdf_url" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm">
+                                                    <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div v-if="insurancePolicies.length">
+                                <h3 class="h6 fw-bold mb-3"><i class="bi bi-file-earmark-check text-primary me-2"></i>Mes polices d'assurance ({{ insurancePolicies.length }})</h3>
+                                <div class="row g-3">
+                                    <div v-for="p in insurancePolicies" :key="p.id" class="col-md-6">
+                                        <div class="cp-panel h-100">
+                                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                <div>
+                                                    <div class="fw-bold text-dark">{{ p.policy_number }}</div>
+                                                    <div class="small text-muted">{{ p.insurer_name }} · {{ p.coverage_type || 'Auto' }}</div>
+                                                </div>
+                                                <span class="badge" :class="p.status === 'active' ? 'bg-success' : 'bg-secondary'">
+                                                    {{ p.status === 'active' ? 'Active' : p.status }}
+                                                </span>
+                                            </div>
+                                            <div class="small text-muted">
+                                                <div>Véhicule : <strong class="text-dark">{{ p.vehicle_plate || '—' }}</strong></div>
+                                                <div>Validité : <strong>{{ p.starts_at || '—' }} → {{ p.expires_at || '—' }}</strong></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </section>
 

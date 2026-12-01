@@ -468,6 +468,12 @@ function policyStatusBadge(p) {
                                 </select>
                             </td>
                             <td class="text-end text-nowrap">
+                                <a v-if="c.tracking_url" :href="c.tracking_url" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm me-1" title="Page de suivi client en direct">
+                                    <i class="bi bi-broadcast"></i>
+                                </a>
+                                <a v-if="c.whatsapp_share_url" :href="c.whatsapp_share_url" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm me-1" title="Envoyer le lien de suivi par WhatsApp">
+                                    <i class="bi bi-whatsapp"></i>
+                                </a>
                                 <a :href="c.pdf_url" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm me-1" title="Télécharger le dossier PDF">
                                     <i class="bi bi-file-earmark-pdf"></i>
                                 </a>

@@ -21,6 +21,7 @@ class InsuranceClaim extends Model
         'customer_id',
         'vehicle_id',
         'claim_number',
+        'public_token',
         'incident_date',
         'description',
         'expert_name',
@@ -51,7 +52,20 @@ class InsuranceClaim extends Model
             if (empty($claim->claim_number)) {
                 $claim->claim_number = 'SIN-'.now()->format('Ymd').'-'.strtoupper(Str::random(5));
             }
+            if (empty($claim->public_token)) {
+                $claim->public_token = Str::random(32);
+            }
         });
+    }
+
+    public function ensurePublicToken(): string
+    {
+        if (empty($this->public_token)) {
+            $this->public_token = Str::random(32);
+            $this->saveQuietly();
+        }
+
+        return $this->public_token;
     }
 
     public function policy(): BelongsTo

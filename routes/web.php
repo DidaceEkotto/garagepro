@@ -162,6 +162,10 @@ Route::post('/pv-visite/{token}/demander-devis', [TechnicalInspectionController:
     ->name('public.technical_pv.request_quote');
 Route::get('/suivi/{token}', [PublicTrackingController::class, 'repairOrderTracking'])->name('public.repair_order.tracking');
 Route::post('/suivi/{token}/devis/{quoteId}/repondre', [PublicTrackingController::class, 'respondQuote'])->name('public.repair_order.quote_respond');
+Route::get('/suivi-sinistre/{token}', [\App\Http\Controllers\Tenant\InsuranceController::class, 'publicClaimShow'])->name('public.insurance_claim.show');
+Route::get('/suivi-sinistre/{token}/pdf', [\App\Http\Controllers\Tenant\InsuranceController::class, 'publicClaimPdf'])
+    ->middleware('throttle:pdf')
+    ->name('public.insurance_claim.pdf');
 Route::get('/devis-public/{token}', [PublicQuoteController::class, 'show'])->name('public.quote.show');
 Route::post('/devis-public/{token}/repondre', [PublicQuoteController::class, 'respond'])
     ->middleware('throttle:20,1')

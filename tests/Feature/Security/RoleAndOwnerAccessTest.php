@@ -319,4 +319,85 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertNull($tenant->phone_verification_deadline);
         $this->assertFalse($tenant->isReadOnly());
     }
+
+    public function test_public_insurance_claim_tracking_and_customer_portal_include_all_three_sectors(): void
+    {
+        [$tenant] = $this->createGarageTeam();
+
+        $globalCustomer = \App\Models\GlobalCustomer::create([
+            'name' => 'Jean Client Live',
+            'phone' => '+237677112233',
+            'whatsapp_phone' => '+237677112233',
+        ]);
+
+        $customer = \App\Models\Customer::create([
+            'tenant_id' => $tenant->id,
+            'global_customer_id' => $globalCustomer->id,
+            'name' => 'Jean Client Live',
+            'phone' => '+237677112233',
+        ]);
+
+        $vehicle = \App\Models\Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'license_plate' => 'LT-999-AA',
+            'brand' => 'Toyota',
+            'model' => 'RAV4',
+        ]);
+
+        $policy = \App\Models\InsurancePolicy::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'policy_number' => 'POL-TEST-01',
+            'insurer_name' => 'Allianz Cameroun',
+            'coverage_type' => 'tous_risques',
+            'starts_at' => now()->subMonth(),
+            'expires_at' => now()->addMonths(11),
+            'status' => 'active',
+        ]);
+
+        $claim = \App\Models\InsuranceClaim::create([
+            'tenant_id' => $tenant->id,
+            'insurance_policy_id' => $policy->id,
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'incident_date' => now()->toDateString(),
+            'description' => 'Choc pare-choc avant',
+            'estimated_amount' => 350000,
+            'approved_amount' => 300000,
+            'insurance_share_percent' => 80,
+            'client_deductible_amount' => 60000,
+            'status' => 'accord_prise_en_charge',
+        ]);
+
+        $pv = \App\Models\TechnicalInspection::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'mileage' => 85000,
+            'verdict' => \App\Models\TechnicalInspection::VERDICT_FAVORABLE,
+            'defects' => [],
+            'expires_at' => now()->addYear(),
+        ]);
+
+        $this->assertNotEmpty($claim->public_token);
+
+        // 1. Page publique de suivi sinistre + PDF
+        $this->get("/suivi-sinistre/{$claim->public_token}")
+            ->assertOk()
+            ->assertSee($claim->claim_number);
+
+        $this->get("/suivi-sinistre/{$claim->public_token}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 2. Portail client unique inclut Visites Techniques + Polices + Sinistres
+        $this->withSession(['global_customer_id' => $globalCustomer->id])
+            ->get('/mon-espace-client')
+            ->assertOk()
+            ->assertSee($pv->pv_number)
+            ->assertSee($claim->claim_number)
+            ->assertSee('POL-TEST-01');
+    }
 }

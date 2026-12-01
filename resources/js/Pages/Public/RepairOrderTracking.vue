@@ -2,12 +2,32 @@
 import ConfirmStaticModal from '@/Components/ConfirmStaticModal.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const props = defineProps({
     order: Object,
     garage: Object,
     quotes: Array,
+});
+
+const lastSyncTime = ref(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+let pollId = null;
+
+onMounted(() => {
+    pollId = setInterval(() => {
+        if (document.hidden || !navigator.onLine) return;
+        router.reload({
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                lastSyncTime.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            },
+        });
+    }, 15000);
+});
+
+onBeforeUnmount(() => {
+    if (pollId) clearInterval(pollId);
 });
 
 const flashSuccess = computed(() => usePage().props.flash?.success);
@@ -59,9 +79,15 @@ function fmt(n) {
                 <Link href="/" class="text-decoration-none d-inline-flex align-items-center gap-2">
                     <img src="/assets/images/logo.png" alt="MboaCar" class="bg-white rounded-3 px-2 py-1 shadow-sm" style="height: 36px; width: auto; object-fit: contain;" />
                 </Link>
-                <a v-if="garage?.phone" :href="`tel:${garage.phone}`" class="btn btn-outline-primary btn-sm">
-                    <i class="bi bi-telephone me-1"></i>Appeler {{ garage.name }}
-                </a>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 d-inline-flex align-items-center gap-2">
+                        <span class="rounded-circle bg-success d-inline-block" style="width: 8px; height: 8px;"></span>
+                        En direct · {{ lastSyncTime }}
+                    </span>
+                    <a v-if="garage?.phone" :href="`tel:${garage.phone}`" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-telephone me-1"></i>Appeler {{ garage.name }}
+                    </a>
+                </div>
             </div>
 
             <div v-if="flashSuccess" class="alert alert-success border-0 shadow-sm mb-3">

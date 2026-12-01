@@ -1,7 +1,7 @@
 <script setup>
-import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import QRCode from 'qrcode';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const props = defineProps({
     pv: { type: Object, required: true },
@@ -14,6 +14,8 @@ const props = defineProps({
 const page = usePage();
 const flashSuccess = computed(() => page.props.flash?.success ?? null);
 const qrDataUrl = ref('');
+const lastSyncTime = ref(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+let pollId = null;
 
 const quoteForm = useForm({
     garage_tenant_id: props.garages?.[0]?.id ?? '',
@@ -46,6 +48,21 @@ onMounted(async () => {
     } catch {
         qrDataUrl.value = '';
     }
+
+    pollId = setInterval(() => {
+        if (document.hidden || !navigator.onLine) return;
+        router.reload({
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                lastSyncTime.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            },
+        });
+    }, 15000);
+});
+
+onBeforeUnmount(() => {
+    if (pollId) clearInterval(pollId);
 });
 </script>
 
@@ -54,13 +71,19 @@ onMounted(async () => {
 
     <div class="min-vh-100 bg-light py-4 py-md-5">
         <div class="container" style="max-width: 800px;">
-            <div class="d-flex justify-content-end gap-2 mb-3 d-print-none">
-                <a v-if="pdfUrl" :href="pdfUrl" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm">
-                    <i class="bi bi-file-earmark-pdf me-1"></i>Télécharger PDF
-                </a>
-                <button type="button" class="btn btn-outline-dark btn-sm" @click="printPv">
-                    <i class="bi bi-printer me-1"></i>Imprimer
-                </button>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 d-print-none">
+                <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 d-inline-flex align-items-center gap-2">
+                    <span class="rounded-circle bg-success d-inline-block" style="width: 8px; height: 8px;"></span>
+                    Suivi en direct · {{ lastSyncTime }}
+                </span>
+                <div class="d-flex gap-2">
+                    <a v-if="pdfUrl" :href="pdfUrl" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-file-earmark-pdf me-1"></i>Télécharger PDF
+                    </a>
+                    <button type="button" class="btn btn-outline-dark btn-sm" @click="printPv">
+                        <i class="bi bi-printer me-1"></i>Imprimer
+                    </button>
+                </div>
             </div>
 
             <div class="card border-0 shadow-sm">

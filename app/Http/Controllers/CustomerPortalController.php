@@ -6,7 +6,10 @@ use App\Mail\CustomerProfileUpdatedMail;
 use App\Models\Country;
 use App\Models\Customer;
 use App\Models\GlobalCustomer;
+use App\Models\InsuranceClaim;
+use App\Models\InsurancePolicy;
 use App\Models\Quote;
+use App\Models\TechnicalInspection;
 use App\Models\Tenant;
 use App\Services\GlobalCustomerService;
 use App\Services\GreenApiService;
@@ -158,6 +161,86 @@ class CustomerPortalController extends Controller
             })
             ->values();
 
+        $technicalInspections = TechnicalInspection::withoutTenantScope()
+            ->with([
+                'tenant:id,name,city',
+                'vehicle' => fn ($q) => $q->withoutTenantScope()->select('id', 'license_plate', 'brand', 'model'),
+            ])
+            ->whereIn('customer_id', $customerIds)
+            ->latest('inspected_at')
+            ->take(25)
+            ->get()
+            ->map(fn (TechnicalInspection $pv) => [
+                'id' => $pv->id,
+                'center_name' => $pv->tenant?->name ?? 'Centre Technique',
+                'center_city' => $pv->tenant?->city,
+                'pv_number' => $pv->pv_number,
+                'vehicle_plate' => $pv->vehicle?->license_plate,
+                'vehicle_label' => trim(($pv->vehicle?->brand ?? '').' '.($pv->vehicle?->model ?? '')),
+                'verdict' => $pv->verdict,
+                'mileage' => $pv->mileage,
+                'inspected_at' => $pv->inspected_at?->format('d/m/Y H:i'),
+                'expires_at' => $pv->expires_at?->format('d/m/Y'),
+                'counter_visit_deadline' => $pv->counter_visit_deadline?->format('d/m/Y'),
+                'public_token' => $pv->public_token,
+                'public_url' => route('public.technical_pv.show', ['token' => $pv->public_token]),
+                'pdf_url' => route('public.technical_pv.pdf', ['token' => $pv->public_token]),
+            ])
+            ->values();
+
+        $insurancePolicies = InsurancePolicy::withoutTenantScope()
+            ->with([
+                'vehicle' => fn ($q) => $q->withoutTenantScope()->select('id', 'license_plate', 'brand', 'model'),
+            ])
+            ->whereIn('customer_id', $customerIds)
+            ->latest('id')
+            ->take(25)
+            ->get()
+            ->map(fn (InsurancePolicy $p) => [
+                'id' => $p->id,
+                'policy_number' => $p->policy_number,
+                'insurer_name' => $p->insurer_name,
+                'coverage_type' => $p->coverage_type,
+                'vehicle_plate' => $p->vehicle?->license_plate,
+                'starts_at' => $p->starts_at?->format('d/m/Y'),
+                'expires_at' => $p->expires_at?->format('d/m/Y'),
+                'status' => $p->status,
+                'deductible_amount' => (int) ($p->deductible_amount ?? 0),
+            ])
+            ->values();
+
+        $insuranceClaims = InsuranceClaim::withoutTenantScope()
+            ->with([
+                'vehicle' => fn ($q) => $q->withoutTenantScope()->select('id', 'license_plate', 'brand', 'model'),
+                'policy' => fn ($q) => $q->withoutTenantScope()->select('id', 'policy_number', 'insurer_name'),
+                'insuranceTenant:id,name',
+                'garageTenant:id,name',
+            ])
+            ->whereIn('customer_id', $customerIds)
+            ->latest('id')
+            ->take(25)
+            ->get()
+            ->map(function (InsuranceClaim $c) {
+                $token = $c->ensurePublicToken();
+
+                return [
+                    'id' => $c->id,
+                    'claim_number' => $c->claim_number,
+                    'incident_date' => $c->incident_date?->format('d/m/Y'),
+                    'status' => $c->status,
+                    'insurer_name' => $c->insuranceTenant?->name ?: $c->policy?->insurer_name,
+                    'garage_name' => $c->garageTenant?->name,
+                    'vehicle_plate' => $c->vehicle?->license_plate,
+                    'estimated_amount' => (int) ($c->estimated_amount ?? 0),
+                    'approved_amount' => (int) ($c->approved_amount ?? 0),
+                    'insurance_share_percent' => (int) ($c->insurance_share_percent ?? 0),
+                    'client_deductible_amount' => (int) ($c->client_deductible_amount ?? 0),
+                    'tracking_url' => route('public.insurance_claim.show', ['token' => $token]),
+                    'pdf_url' => route('public.insurance_claim.pdf', ['token' => $token]),
+                ];
+            })
+            ->values();
+
         return Inertia::render('Public/CustomerPortal', [
             'authenticated' => true,
             'countries' => $countries,
@@ -183,6 +266,9 @@ class CustomerPortalController extends Controller
             'repairOrders' => $repairOrders,
             'quotes' => $quotes,
             'invoices' => $invoices,
+            'technicalInspections' => $technicalInspections,
+            'insurancePolicies' => $insurancePolicies,
+            'insuranceClaims' => $insuranceClaims,
         ]);
     }
 
