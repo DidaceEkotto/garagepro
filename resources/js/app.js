@@ -120,7 +120,27 @@ import { applyUiLocale, initDomUiTranslator } from '@/composables/useDomUiTransl
 initPwaInstallListener();
 initDomUiTranslator(() => document.documentElement.lang || 'fr');
 
+function cleanupBootstrapOverlays() {
+    try {
+        document.querySelectorAll('.modal.show').forEach((el) => {
+            window.bootstrap?.Modal.getInstance(el)?.hide();
+            el.classList.remove('show');
+            el.style.display = 'none';
+        });
+        document.querySelectorAll('.offcanvas.show').forEach((el) => {
+            window.bootstrap?.Offcanvas.getInstance(el)?.hide();
+        });
+        document.querySelectorAll('.modal-backdrop, .offcanvas-backdrop').forEach((el) => el.remove());
+        document.body.classList.remove('modal-open');
+        document.body.style.removeProperty('overflow');
+        document.body.style.removeProperty('padding-right');
+    } catch {
+        // Non bloquant
+    }
+}
+
 router.on('navigate', (event) => {
+    cleanupBootstrapOverlays();
     const loc = event?.detail?.page?.props?.locale;
     if (loc) {
         applyUiLocale(loc);

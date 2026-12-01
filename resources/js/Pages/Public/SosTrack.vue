@@ -395,7 +395,7 @@ onBeforeUnmount(() => {
                                     <span class="badge bg-primary-subtle text-primary rounded-pill ms-1">{{ sos.offers?.length || 0 }}</span>
                                 </h2>
                                 <div class="text-muted" style="font-size: 0.75rem;">
-                                    Actualisation automatique toutes les 15 secondes
+                                    Actualisation automatique toutes les 10 secondes
                                 </div>
                             </div>
                             <div class="d-flex align-items-center gap-2">
