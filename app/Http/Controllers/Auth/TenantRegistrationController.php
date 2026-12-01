@@ -106,15 +106,27 @@ class TenantRegistrationController extends Controller
                 $flashType = 'warning';
                 $flashMessage = "WhatsApp est momentanément indisponible. Un code de confirmation à 5 caractères vient d'être envoyé à votre adresse e-mail ({$email}).";
             } catch (\Throwable $e) {
-                Log::error('Registration OTP email fallback failed', [
+                Log::error('Registration OTP email fallback failed — allowing deferred 60-day verification', [
                     'email' => $data['email'] ?? null,
                     'whatsapp_error' => $sendResult['error'] ?? null,
                     'mail_error' => $e->getMessage(),
                 ]);
 
-                return back()->withErrors([
-                    'phone' => $sendResult['error'] ?? 'Impossible d\'envoyer le code de vérification pour le moment.',
+                $request->session()->put('pending_registration', [
+                    'data' => $data,
+                    'otp_hash' => null,
+                    'otp_expires_at' => now()->timestamp,
+                    'resend_available_at' => now()->timestamp,
+                    'attempts' => 0,
+                    'channel' => 'deferred',
+                    'verified' => false,
+                    'otp_skipped' => true,
                 ]);
+
+                return redirect()->route('register.password')->with(
+                    'warning',
+                    "Nos services d'envoi de code (WhatsApp et e-mail) sont momentanément indisponibles. Vous pouvez créer votre mot de passe maintenant et valider votre numéro WhatsApp dans les 60 jours depuis votre espace."
+                );
             }
         }
 
@@ -263,6 +275,23 @@ class TenantRegistrationController extends Controller
         return back()->with('success', $successMsg);
     }
 
+    public function skipOtp(Request $request): RedirectResponse
+    {
+        $pending = $request->session()->get('pending_registration');
+        if (! $pending) {
+            return redirect()->route('register');
+        }
+
+        $pending['otp_skipped'] = true;
+        $pending['verified'] = false;
+        $request->session()->put('pending_registration', $pending);
+
+        return redirect()->route('register.password')->with(
+            'info',
+            'Vous pourrez valider votre numéro WhatsApp directement depuis votre espace dans un délai de 60 jours.'
+        );
+    }
+
     public function showPasswordStep(Request $request): Response|RedirectResponse
     {
         $pending = $request->session()->get('pending_registration');
@@ -270,7 +299,7 @@ class TenantRegistrationController extends Controller
             return redirect()->route('register');
         }
 
-        if (empty($pending['verified'])) {
+        if (empty($pending['verified']) && empty($pending['otp_skipped'])) {
             return redirect()->route('register.otp');
         }
 
@@ -291,7 +320,7 @@ class TenantRegistrationController extends Controller
             return redirect()->route('register');
         }
 
-        if (empty($pending['verified'])) {
+        if (empty($pending['verified']) && empty($pending['otp_skipped'])) {
             return redirect()->route('register.otp');
         }
 
@@ -309,13 +338,14 @@ class TenantRegistrationController extends Controller
             ],
         ]);
 
+        $phoneVerified = ! empty($pending['verified']);
         $data = array_merge($pending['data'], [
             'password' => $validated['password'],
         ]);
 
         $request->session()->forget('pending_registration');
 
-        return $this->finalizeTenantRegistration($data, $request, $roleService, $tenantContext);
+        return $this->finalizeTenantRegistration($data, $request, $roleService, $tenantContext, $phoneVerified);
     }
 
     private function generateOtpCode(): string
@@ -333,19 +363,22 @@ class TenantRegistrationController extends Controller
         array $data,
         Request $request,
         TenantRoleService $roleService,
-        TenantContext $tenantContext
+        TenantContext $tenantContext,
+        bool $phoneVerified = true
     ): HttpResponse {
         $trialDays = PlatformSetting::trialDays();
         $baseDomain = config('garagepro.tenant_base_domain', 'mboacar.com');
         $scheme = $request->isSecure() || app()->isProduction() ? 'https' : 'http';
 
-        $result = DB::transaction(function () use ($data, $trialDays, $roleService, $tenantContext, $request) {
+        $result = DB::transaction(function () use ($data, $trialDays, $roleService, $tenantContext, $request, $phoneVerified) {
             $tenant = Tenant::create([
                 'name' => $data['garage_name'],
                 'slug' => $data['slug'],
                 'type' => $data['type'] ?? Tenant::TYPE_GARAGE,
                 'email' => strtolower($data['email']),
                 'phone' => $data['phone'] ?? null,
+                'phone_verified_at' => $phoneVerified ? now() : null,
+                'phone_verification_deadline' => $phoneVerified ? null : now()->addDays(60),
                 'country' => $data['country'],
                 'city' => $data['city'] ?? null,
                 'formatted_location' => $data['formatted_location'] ?? null,

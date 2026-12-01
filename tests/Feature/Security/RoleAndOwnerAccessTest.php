@@ -269,4 +269,54 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertFalse((bool) $otherTenant->is_ambassador);
         $this->assertEquals($otherOriginalEnd->timestamp, $otherTenant->trial_ends_at->timestamp);
     }
+
+    public function test_deferred_whatsapp_otp_read_only_after_60_days_and_in_app_unlock(): void
+    {
+        [$tenant, $owner] = $this->createGarageTeam();
+        $base = 'http://garage-perm-pro.mboacar.com';
+
+        // 1. Pendant les 60 jours : compte non vérifié mais NON bloqué en lecture seule
+        $tenant->update([
+            'phone_verified_at' => null,
+            'phone_verification_deadline' => now()->addDays(45),
+        ]);
+        $tenant->refresh();
+        $this->assertTrue($tenant->isPhoneVerificationPending());
+        $this->assertFalse($tenant->isPhoneVerificationExpired());
+        $this->assertFalse($tenant->isReadOnly());
+
+        // 2. Après 60 jours (sans cron ni job) : passage automatique en lecture seule
+        $tenant->update([
+            'phone_verification_deadline' => now()->subDay(),
+        ]);
+        $tenant->refresh();
+        $this->assertTrue($tenant->isPhoneVerificationExpired());
+        $this->assertTrue($tenant->isReadOnly());
+
+        // Écriture bloquée par EnsureTenantWritable
+        $this->actingAs($owner, 'web')
+            ->postJson("{$base}/parametres-espace", ['phone' => '+237699000000'])
+            ->assertStatus(403);
+
+        // 3. Validation OTP dans l'espace reste autorisée même en lecture seule et débloque immédiatement
+        $otpCode = 'AB7K9';
+        $this->actingAs($owner, 'web')
+            ->withSession([
+                "tenant_phone_otp_{$tenant->id}" => [
+                    'phone' => '+237699112244',
+                    'otp_hash' => \Illuminate\Support\Facades\Hash::make($otpCode),
+                    'expires_at' => now()->addMinutes(5)->timestamp,
+                    'resend_available_at' => now()->addMinutes(2)->timestamp,
+                    'channel' => 'whatsapp',
+                ],
+            ])
+            ->postJson("{$base}/verifier-whatsapp/valider", ['code' => $otpCode])
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+
+        $tenant->refresh();
+        $this->assertNotNull($tenant->phone_verified_at);
+        $this->assertNull($tenant->phone_verification_deadline);
+        $this->assertFalse($tenant->isReadOnly());
+    }
 }

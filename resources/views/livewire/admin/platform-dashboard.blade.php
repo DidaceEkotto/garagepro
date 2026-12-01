@@ -426,8 +426,14 @@
                         <div class="h5 fw-bold mb-0">{{ $tenantCounts['assurance'] }}</div>
                     </button>
                 </div>
-                <div class="col-12 col-md">
-                    <button type="button" wire:click="$set('tenantStatusFilter', 'expiring_7d')" class="card border-0 shadow-sm rounded-3 w-100 text-start p-2 {{ $tenantStatusFilter === 'expiring_7d' ? 'border border-warning bg-warning-subtle' : 'bg-white' }}">
+                <div class="col-6 col-md">
+                    <button type="button" wire:click="$set('tenantStatusFilter', 'ambassador')" class="card border-0 shadow-sm rounded-3 w-100 text-start p-2 {{ $tenantStatusFilter === 'ambassador' ? 'border border-warning bg-warning-subtle' : 'bg-white' }}">
+                        <div class="small text-muted"><i class="bi bi-award-fill text-warning me-1"></i>Ambassadeurs</div>
+                        <div class="h5 fw-bold text-warning-emphasis mb-0">{{ $tenantCounts['ambassadors'] ?? 0 }}</div>
+                    </button>
+                </div>
+                <div class="col-6 col-md">
+                    <button type="button" wire:click="$set('tenantStatusFilter', 'expiring_7d')" class="card border-0 shadow-sm rounded-3 w-100 text-start p-2 {{ $tenantStatusFilter === 'expiring_7d' ? 'border border-danger bg-danger-subtle' : 'bg-white' }}">
                         <div class="small text-muted"><i class="bi bi-alarm text-danger me-1"></i>Échéance ≤ 7 jours</div>
                         <div class="h5 fw-bold text-danger mb-0">{{ $tenantCounts['expiring_7d'] }}</div>
                     </button>
@@ -452,6 +458,7 @@
                         <div class="col-md-4">
                             <select wire:model.live="tenantStatusFilter" class="form-select form-select-sm no-select2">
                                 <option value="all">Tous les statuts</option>
+                                <option value="ambassador">Partenaires Ambassadeurs</option>
                                 <option value="expiring_7d">Échéance ≤ 7 jours (À relancer)</option>
                                 <option value="active">Payants actifs</option>
                                 <option value="trialing">Essais gratuits</option>
@@ -500,7 +507,24 @@
                                 @endphp
                                 <tr>
                                     <td>
-                                        <div class="fw-semibold">{{ $t->name }}</div>
+                                        <div class="fw-semibold d-flex flex-wrap align-items-center gap-1">
+                                            <span>{{ $t->name }}</span>
+                                            @if($t->is_ambassador)
+                                                <span class="badge bg-warning text-dark" title="{{ $t->ambassador_note ?: 'Partenaire Ambassadeur' }}">
+                                                    <i class="bi bi-award-fill me-1"></i>Ambassadeur
+                                                </span>
+                                            @endif
+                                            @if($t->isPhoneVerificationPending())
+                                                <span class="badge {{ $t->isPhoneVerificationExpired() ? 'bg-danger' : 'bg-secondary' }}" title="Numéro WhatsApp en attente de validation OTP">
+                                                    <i class="bi bi-whatsapp me-1"></i>{{ $t->isPhoneVerificationExpired() ? 'WhatsApp expiré' : 'WhatsApp non vérifié ('.$t->phoneVerificationDaysRemaining().'j)' }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        @if($t->ambassador_note)
+                                            <div class="text-warning-emphasis" style="font-size: 0.72rem;">
+                                                <i class="bi bi-sticky me-1"></i>{{ $t->ambassador_note }}
+                                            </div>
+                                        @endif
                                         <div class="small text-muted">
                                             <code>{{ $t->slug }}</code>
                                             @if($t->city)
@@ -577,7 +601,14 @@
                                                     <i class="bi bi-send-check me-1"></i>Les 2
                                                 </button>
                                             @endif
-                                            <button type="button" wire:click="extendTrial({{ $t->id }}, 7)" class="btn btn-outline-primary btn-sm py-0 px-2">+7j essai</button>
+                                            @if($t->isPhoneVerificationPending())
+                                                <button type="button" wire:click="verifyTenantPhoneManually({{ $t->id }})" class="btn btn-outline-success btn-sm py-0 px-2" title="Valider manuellement le numéro WhatsApp">
+                                                    <i class="bi bi-whatsapp me-1"></i>Valider WhatsApp
+                                                </button>
+                                            @endif
+                                            <button type="button" wire:click="openAmbassadorModal({{ $t->id }})" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 fw-semibold" title="Offrir des jours gratuits ou gérer le statut Ambassadeur">
+                                                <i class="bi bi-award-fill text-warning me-1"></i>Jours / Ambassadeur
+                                            </button>
                                             @if($t->status === 'suspended')
                                                 <button type="button" wire:click="reactivateTenant({{ $t->id }})" class="btn btn-outline-success btn-sm py-0 px-2">Réactiver</button>
                                             @else

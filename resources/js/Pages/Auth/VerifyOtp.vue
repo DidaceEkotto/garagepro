@@ -54,6 +54,10 @@ function resendCode() {
     if (resendLeft.value > 0) return;
     router.post('/inscription/verification-otp/renvoyer', {}, { preserveScroll: true });
 }
+
+function skipVerification() {
+    router.post('/inscription/verification-otp/passer');
+}
 </script>
 
 <template>
@@ -128,6 +132,16 @@ function resendCode() {
                             <span v-if="resendLeft > 0">{{ t('otp.resendWait', { time: formatMmSs(resendLeft) }) }}</span>
                             <span v-else>{{ t('otp.resendBtn') }}</span>
                         </button>
+
+                        <div class="border-top mt-3 pt-3">
+                            <button
+                                type="button"
+                                class="btn btn-link btn-sm text-decoration-none text-muted w-100"
+                                @click="skipVerification"
+                            >
+                                <i class="bi bi-clock-history me-1"></i>Passer cette étape et valider mon WhatsApp plus tard (délai 60 jours)
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>

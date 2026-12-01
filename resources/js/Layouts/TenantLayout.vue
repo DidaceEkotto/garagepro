@@ -234,6 +234,88 @@ const subscriptionCountdown = computed(() => {
     return `${prefix} ${days}j ${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
 });
 
+const canVerifyTenantPhone = computed(() => Boolean(user.value?.isOwner || hasRole('gerant')));
+const phoneVerifyOpen = ref(false);
+const phoneVerifyInput = ref('');
+const phoneVerifyCode = ref('');
+const phoneVerifySending = ref(false);
+const phoneVerifyChecking = ref(false);
+const phoneVerifyCodeSent = ref(false);
+const phoneVerifyFeedback = ref('');
+const phoneVerifyError = ref('');
+
+function openPhoneVerifyModal() {
+    phoneVerifyInput.value = tenant.value?.phone || '';
+    phoneVerifyCode.value = '';
+    phoneVerifyFeedback.value = '';
+    phoneVerifyError.value = '';
+    phoneVerifyCodeSent.value = false;
+    phoneVerifyOpen.value = true;
+}
+
+async function sendPhoneVerifyCode() {
+    if (phoneVerifySending.value) return;
+    phoneVerifySending.value = true;
+    phoneVerifyError.value = '';
+    phoneVerifyFeedback.value = '';
+    try {
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const res = await fetch('/verifier-whatsapp/envoyer', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ phone: phoneVerifyInput.value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+            phoneVerifyError.value = data?.message || 'Impossible d\'envoyer le code pour le moment.';
+            return;
+        }
+        phoneVerifyCodeSent.value = true;
+        phoneVerifyFeedback.value = data.message || 'Code envoyé !';
+    } catch {
+        phoneVerifyError.value = 'Erreur réseau. Vérifiez votre connexion Internet.';
+    } finally {
+        phoneVerifySending.value = false;
+    }
+}
+
+async function confirmPhoneVerifyCode() {
+    if (phoneVerifyChecking.value || !phoneVerifyCode.value.trim()) return;
+    phoneVerifyChecking.value = true;
+    phoneVerifyError.value = '';
+    try {
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const res = await fetch('/verifier-whatsapp/valider', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ code: phoneVerifyCode.value.trim().toUpperCase() }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+            phoneVerifyError.value = data?.message || 'Code incorrect.';
+            return;
+        }
+        phoneVerifyOpen.value = false;
+        router.reload({ preserveScroll: true });
+    } catch {
+        phoneVerifyError.value = 'Erreur réseau. Vérifiez votre connexion Internet.';
+    } finally {
+        phoneVerifyChecking.value = false;
+    }
+}
+
 const userInitials = computed(() => {
     const name = auth.value?.user?.name ?? '';
     const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -792,7 +874,38 @@ function resetDemo() {
 
             <!-- Main Content -->
             <main class="flex-grow-1 p-3 p-md-4" style="min-width: 0; max-width: 100%; overflow-x: clip;">
-                <div v-if="tenant?.isReadOnly" class="alert alert-danger border-0 shadow-sm d-flex justify-content-between align-items-center mb-3 py-2 small">
+                <div v-if="tenant?.isPhoneVerificationExpired" class="alert alert-danger border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 py-2 small">
+                    <div>
+                        <i class="bi bi-whatsapp me-2"></i>
+                        <strong>Mode lecture seule (délai de 60 jours dépassé) :</strong>
+                        Votre numéro WhatsApp n'a pas encore été vérifié. Validez votre numéro dès maintenant pour débloquer instantanément votre espace.
+                    </div>
+                    <button
+                        v-if="canVerifyTenantPhone"
+                        type="button"
+                        class="btn btn-danger btn-sm text-nowrap fw-semibold"
+                        @click="openPhoneVerifyModal"
+                    >
+                        <i class="bi bi-shield-check me-1"></i>Valider mon WhatsApp
+                    </button>
+                </div>
+                <div v-else-if="tenant?.isPhoneVerificationPending" class="alert alert-warning border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 py-2 small">
+                    <div>
+                        <i class="bi bi-whatsapp text-success me-2"></i>
+                        <strong>Numéro WhatsApp non vérifié :</strong>
+                        Il vous reste <strong>{{ tenant.phoneVerificationDaysRemaining }} jour(s)</strong> pour confirmer votre numéro WhatsApp avant le passage automatique en mode lecture seule.
+                    </div>
+                    <button
+                        v-if="canVerifyTenantPhone"
+                        type="button"
+                        class="btn btn-success btn-sm text-nowrap fw-semibold"
+                        @click="openPhoneVerifyModal"
+                    >
+                        <i class="bi bi-whatsapp me-1"></i>Valider mon numéro
+                    </button>
+                </div>
+
+                <div v-if="tenant?.isReadOnly && !tenant?.isPhoneVerificationExpired" class="alert alert-danger border-0 shadow-sm d-flex justify-content-between align-items-center mb-3 py-2 small">
                     <div>
                         <i class="bi bi-lock-fill me-2"></i>
                         <strong>Mode lecture seule :</strong> Votre période d'essai ou abonnement a expiré. Vous ne pouvez plus enregistrer, modifier ou supprimer. Passez au plan payant pour réactiver votre espace.
@@ -923,6 +1036,83 @@ function resetDemo() {
         <ConfirmStaticModal />
         <ImageLightbox />
         <BackToTop />
+
+        <!-- Modale de validation différée du numéro WhatsApp -->
+        <Teleport to="body">
+            <div v-if="phoneVerifyOpen" class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55); z-index: 1070;" role="dialog" aria-modal="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg rounded-4">
+                        <div class="modal-header border-bottom">
+                            <div>
+                                <h5 class="modal-title fw-bold mb-0 d-flex align-items-center gap-2">
+                                    <i class="bi bi-whatsapp text-success"></i>
+                                    Valider votre numéro WhatsApp
+                                </h5>
+                                <div class="small text-muted">Code OTP à 5 caractères — débloque immédiatement l'espace</div>
+                            </div>
+                            <button type="button" class="btn-close" aria-label="Fermer" @click="phoneVerifyOpen = false"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div v-if="phoneVerifyFeedback" class="alert alert-success small border-0 mb-3">
+                                <i class="bi bi-check-circle me-1"></i>{{ phoneVerifyFeedback }}
+                            </div>
+                            <div v-if="phoneVerifyError" class="alert alert-danger small border-0 mb-3">
+                                <i class="bi bi-exclamation-circle me-1"></i>{{ phoneVerifyError }}
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Numéro WhatsApp de l'établissement</label>
+                                <div class="input-group">
+                                    <input
+                                        v-model="phoneVerifyInput"
+                                        type="text"
+                                        class="form-control"
+                                        placeholder="+237 6XX XXX XXX"
+                                    />
+                                    <button
+                                        type="button"
+                                        class="btn btn-success fw-semibold"
+                                        :disabled="phoneVerifySending"
+                                        @click="sendPhoneVerifyCode"
+                                    >
+                                        <span v-if="phoneVerifySending" class="spinner-border spinner-border-sm me-1"></span>
+                                        <i v-else class="bi bi-send me-1"></i>
+                                        {{ phoneVerifyCodeSent ? 'Renvoyer' : 'Envoyer le code' }}
+                                    </button>
+                                </div>
+                                <div class="form-text small text-muted">
+                                    Si WhatsApp est indisponible, le code sera automatiquement envoyé à votre e-mail.
+                                </div>
+                            </div>
+
+                            <form v-if="phoneVerifyCodeSent" @submit.prevent="confirmPhoneVerifyCode">
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Code de vérification (5 caractères)</label>
+                                    <input
+                                        v-model="phoneVerifyCode"
+                                        type="text"
+                                        maxlength="5"
+                                        class="form-control form-control-lg text-center fw-bold text-uppercase"
+                                        style="letter-spacing: 0.45em;"
+                                        placeholder="XXXXX"
+                                        autocomplete="one-time-code"
+                                        required
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    class="btn btn-primary w-100 fw-semibold"
+                                    :disabled="phoneVerifyChecking"
+                                >
+                                    <span v-if="phoneVerifyChecking" class="spinner-border spinner-border-sm me-1"></span>
+                                    Confirmer mon numéro WhatsApp
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </Teleport>
     </div>
 </template>
 

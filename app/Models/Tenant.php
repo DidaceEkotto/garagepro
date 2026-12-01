@@ -32,6 +32,8 @@ class Tenant extends Model
         'type',
         'email',
         'phone',
+        'phone_verified_at',
+        'phone_verification_deadline',
         'address',
         'city',
         'country',
@@ -66,6 +68,8 @@ class Tenant extends Model
             'sos_enabled' => 'boolean',
             'sos_radius_km' => 'integer',
             'whatsapp_bot_enabled' => 'boolean',
+            'phone_verified_at' => 'datetime',
+            'phone_verification_deadline' => 'datetime',
             'trial_ends_at' => 'datetime',
             'subscription_ends_at' => 'datetime',
             'grace_ends_at' => 'datetime',
@@ -142,8 +146,31 @@ class Tenant extends Model
         return false;
     }
 
+    public function isPhoneVerificationPending(): bool
+    {
+        return $this->phone_verified_at === null && $this->phone_verification_deadline !== null;
+    }
+
+    public function isPhoneVerificationExpired(): bool
+    {
+        return $this->isPhoneVerificationPending() && now()->gt($this->phone_verification_deadline);
+    }
+
+    public function phoneVerificationDaysRemaining(): ?int
+    {
+        if (! $this->isPhoneVerificationPending()) {
+            return null;
+        }
+
+        return max(0, (int) now()->startOfDay()->diffInDays($this->phone_verification_deadline->copy()->startOfDay(), false));
+    }
+
     public function isReadOnly(): bool
     {
+        if ($this->isPhoneVerificationExpired()) {
+            return true;
+        }
+
         if (in_array($this->status, [
             self::STATUS_EXPIRED,
             self::STATUS_CANCELLED,

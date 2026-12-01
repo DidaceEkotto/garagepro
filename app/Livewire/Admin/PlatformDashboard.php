@@ -396,7 +396,7 @@ class PlatformDashboard extends Component
         $this->ambassadorDays = 30;
         $base = ($tenant->trial_ends_at && $tenant->trial_ends_at->isFuture()) ? $tenant->trial_ends_at : now();
         $this->ambassadorEndDate = $base->copy()->addDays(30)->format('Y-m-d');
-        $this->ambassadorFlag = (bool) $tenant->is_ambassador || true;
+        $this->ambassadorFlag = (bool) $tenant->is_ambassador;
         $this->ambassadorNote = (string) ($tenant->ambassador_note ?? '');
         $this->ambassadorNotifyOwner = true;
     }
@@ -520,6 +520,26 @@ class PlatformDashboard extends Component
         $this->feedbackMessage = "Compte {$tenant->name} mis à jour{$endSuffix}{$notifSuffix}.";
 
         $this->closeAmbassadorModal();
+    }
+
+    public function verifyTenantPhoneManually(int $tenantId): void
+    {
+        $this->authorizeSection('tenants');
+
+        $tenant = Tenant::findOrFail($tenantId);
+        $tenant->update([
+            'phone_verified_at' => now(),
+            'phone_verification_deadline' => null,
+        ]);
+
+        AuditLog::record(
+            'admin.tenant_phone_verified',
+            subject: $tenant,
+            actor: Auth::guard('admin')->user(),
+            tenantId: $tenant->id
+        );
+
+        $this->feedbackMessage = "Numéro WhatsApp validé manuellement pour {$tenant->name}.";
     }
 
     public function impersonateTenant(int $tenantId): void

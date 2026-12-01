@@ -246,6 +246,7 @@ Route::middleware([LogoutDemoOnGuestAuth::class, 'guest:web'])->group(function (
     Route::get('/inscription/verification-otp', [TenantRegistrationController::class, 'showOtp'])->name('register.otp');
     Route::post('/inscription/verification-otp', [TenantRegistrationController::class, 'verifyOtp'])->name('register.otp.verify');
     Route::post('/inscription/verification-otp/renvoyer', [TenantRegistrationController::class, 'resendOtp'])->name('register.otp.resend');
+    Route::post('/inscription/verification-otp/passer', [TenantRegistrationController::class, 'skipOtp'])->name('register.otp.skip');
     Route::get('/inscription/mot-de-passe', [TenantRegistrationController::class, 'showPasswordStep'])->name('register.password');
     Route::post('/inscription/mot-de-passe', [TenantRegistrationController::class, 'storePasswordStep'])->name('register.password.store');
 });
@@ -303,6 +304,14 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
     Route::get('/mon-profil', [ProfileController::class, 'index'])->name('tenant.profile.index');
     Route::put('/mon-profil', [ProfileController::class, 'update'])->name('tenant.profile.update');
     Route::put('/mon-profil/mot-de-passe', [ProfileController::class, 'updatePassword'])->name('tenant.profile.password');
+
+    // Validation WhatsApp différée (toujours accessible même en lecture seule après 60 jours)
+    Route::post('/verifier-whatsapp/envoyer', [\App\Http\Controllers\Tenant\PhoneVerificationController::class, 'sendCode'])
+        ->middleware('throttle:6,1')
+        ->name('tenant.phone_verification.send');
+    Route::post('/verifier-whatsapp/valider', [\App\Http\Controllers\Tenant\PhoneVerificationController::class, 'verifyCode'])
+        ->middleware('throttle:10,1')
+        ->name('tenant.phone_verification.verify');
 
     Route::middleware('tenant.permission:settings.manage')->group(function () {
         Route::get('/parametres-espace', [SpaceSettingsController::class, 'index'])->name('tenant.settings.index');
