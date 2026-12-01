@@ -99,18 +99,18 @@ function workshopStatusMeta(status) {
     }[status] || { label: status || 'Planifié', cls: 'bg-light text-dark border' };
 }
 
-let liveRefreshTimer = null;
-onMounted(() => {
-    liveRefreshTimer = setInterval(() => {
-        if (document.visibilityState === 'visible') {
-            router.reload({ only: ['appointments', 'repairOrders', 'liveTracker', 'myWorkspace'], preserveScroll: true, preserveState: true });
-        }
-    }, 15000);
-});
-
-onBeforeUnmount(() => {
-    if (liveRefreshTimer) clearInterval(liveRefreshTimer);
-});
+const refreshingPlanning = ref(false);
+function refreshPlanning() {
+    refreshingPlanning.value = true;
+    router.reload({
+        only: ['appointments', 'repairOrders', 'liveTracker', 'myWorkspace'],
+        preserveScroll: true,
+        preserveState: true,
+        onFinish: () => {
+            refreshingPlanning.value = false;
+        },
+    });
+}
 </script>
 
 <template>
@@ -121,6 +121,15 @@ onBeforeUnmount(() => {
             <div>
                 <div class="d-flex align-items-center gap-2">
                     <h1 class="h4 fw-bold mb-0">Planning Visuel de l'Atelier</h1>
+                    <button
+                        type="button"
+                        class="btn btn-outline-primary btn-sm rounded-pill px-3"
+                        :disabled="refreshingPlanning"
+                        @click="refreshPlanning"
+                    >
+                        <span v-if="refreshingPlanning" class="spinner-border spinner-border-sm me-1"></span>
+                        <i v-else class="bi bi-arrow-clockwise me-1"></i>Actualiser
+                    </button>
                     <span v-if="weekRangeLabel" class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle fw-semibold">
                         <i class="bi bi-calendar3 me-1"></i>{{ weekRangeLabel }}
                     </span>

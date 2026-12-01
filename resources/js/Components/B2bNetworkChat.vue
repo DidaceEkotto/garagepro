@@ -470,9 +470,6 @@ watch([typeFilter, sosCityFilter], () => fetchState(true));
 
 onMounted(() => {
     fetchState(false);
-    pollTimer = setInterval(() => {
-        if (document.visibilityState === 'visible') fetchState(true);
-    }, 10000);
 });
 
 onBeforeUnmount(() => {
@@ -486,12 +483,17 @@ onBeforeUnmount(() => {
     <div>
         <!-- Barre interne Réseau Pro : Discussions vs Bourse d'entraide SOS -->
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <div class="btn-group btn-group-sm">
-                <button type="button" class="btn" :class="subView === 'chat' ? 'btn-primary' : 'btn-outline-primary'" @click="subView = 'chat'">
-                    <i class="bi bi-chat-dots-fill me-1"></i>Discussions &amp; Annuaire ({{ conversations.length }})
-                </button>
-                <button type="button" class="btn" :class="subView === 'sos' ? 'btn-danger' : 'btn-outline-danger'" @click="subView = 'sos'">
-                    <i class="bi bi-megaphone-fill me-1"></i>Bourse d'entraide SOS ({{ sosRequests.length }})
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn" :class="subView === 'chat' ? 'btn-primary' : 'btn-outline-primary'" @click="subView = 'chat'">
+                        <i class="bi bi-chat-dots-fill me-1"></i>Discussions &amp; Annuaire ({{ conversations.length }})
+                    </button>
+                    <button type="button" class="btn" :class="subView === 'sos' ? 'btn-danger' : 'btn-outline-danger'" @click="subView = 'sos'">
+                        <i class="bi bi-megaphone-fill me-1"></i>Bourse d'entraide SOS ({{ sosRequests.length }})
+                    </button>
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" @click="fetchState(true)">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Actualiser
                 </button>
             </div>
             <div class="form-check form-switch mb-0 small">

@@ -161,16 +161,6 @@ function fmt(n) {
     return new Intl.NumberFormat('fr-FR').format(n ?? 0) + ' FCFA';
 }
 
-onMounted(() => {
-    if (props.sos?.status !== 'resolved' && props.sos?.status !== 'cancelled') {
-        pollInterval = setInterval(() => {
-            if (document.visibilityState === 'visible') {
-                router.reload({ only: ['sos'], preserveScroll: true });
-            }
-        }, 20000);
-    }
-});
-
 onBeforeUnmount(() => {
     if (pollInterval) clearInterval(pollInterval);
 });
@@ -395,7 +385,7 @@ onBeforeUnmount(() => {
                                     <span class="badge bg-primary-subtle text-primary rounded-pill ms-1">{{ sos.offers?.length || 0 }}</span>
                                 </h2>
                                 <div class="text-muted" style="font-size: 0.75rem;">
-                                    Actualisation automatique toutes les 20 secondes
+                                    Cliquez sur Rafraîchir pour vérifier les nouvelles offres
                                 </div>
                             </div>
                             <div class="d-flex align-items-center gap-2">

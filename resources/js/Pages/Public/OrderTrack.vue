@@ -66,13 +66,17 @@ async function sendBuyerMessage(itemId) {
     }
 }
 
-onMounted(() => {
-    pollTimer = setInterval(() => {
+const refreshingOrder = ref(false);
+async function refreshOrderMessages() {
+    refreshingOrder.value = true;
+    try {
         for (const it of props.order.items || []) {
-            pollItem(it.id);
+            await pollItem(it.id);
         }
-    }, 5000);
-});
+    } finally {
+        refreshingOrder.value = false;
+    }
+}
 
 onBeforeUnmount(() => {
     if (pollTimer) clearInterval(pollTimer);

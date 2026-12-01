@@ -7,25 +7,23 @@ const props = defineProps({
     pdfUrl: { type: String, default: '' },
 });
 
+const refreshing = ref(false);
 const lastSyncTime = ref(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-let pollId = null;
 
-onMounted(() => {
-    pollId = setInterval(() => {
-        if (document.hidden || !navigator.onLine) return;
-        router.reload({
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                lastSyncTime.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-            },
-        });
-    }, 45000);
-});
-
-onBeforeUnmount(() => {
-    if (pollId) clearInterval(pollId);
-});
+function manualRefresh() {
+    if (refreshing.value) return;
+    refreshing.value = true;
+    router.reload({
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            lastSyncTime.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        },
+        onFinish: () => {
+            refreshing.value = false;
+        },
+    });
+}
 
 const steps = [
     { key: 'declare', label: 'Déclaré', icon: 'bi-file-earmark-text' },
@@ -68,10 +66,15 @@ function fmt(n) {
                     <img src="/assets/images/logo.png" alt="MboaCar" class="bg-white rounded-3 px-2 py-1 shadow-sm" style="height: 36px; width: auto; object-fit: contain;" />
                 </Link>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 d-inline-flex align-items-center gap-2">
-                        <span class="rounded-circle bg-success d-inline-block" style="width: 8px; height: 8px;"></span>
-                        En direct · {{ lastSyncTime }}
-                    </span>
+                    <button
+                        type="button"
+                        class="btn btn-outline-success btn-sm rounded-pill px-3"
+                        :disabled="refreshing"
+                        @click="manualRefresh"
+                    >
+                        <span v-if="refreshing" class="spinner-border spinner-border-sm me-1"></span>
+                        <i v-else class="bi bi-arrow-clockwise me-1"></i>Actualiser ({{ lastSyncTime }})
+                    </button>
                     <Link href="/mon-espace-client" class="btn btn-outline-dark btn-sm">
                         <i class="bi bi-person-circle me-1"></i>Mon Espace Client
                     </Link>

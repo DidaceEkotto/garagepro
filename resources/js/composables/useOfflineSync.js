@@ -1067,18 +1067,6 @@ function initOfflineSync(tenantId) {
         deferredInstallPrompt.value = null;
         showNotice('MboaCar a été installé sur votre appareil !', 'success');
     });
-
-    pingIntervalId = setInterval(async () => {
-        leaseNowTick.value = Date.now();
-        if (!activeTenantId.value) return;
-        const hasPending = queueItems.value.some((i) => i.status === 'pending');
-        if (!isOnline.value || hasPending) {
-            const ok = await pingServer();
-            if (ok && hasPending) {
-                await syncNow();
-            }
-        }
-    }, 60000);
 }
 
 const pendingCount = computed(() => queueItems.value.filter((i) => i.status === 'pending' || i.status === 'syncing').length);

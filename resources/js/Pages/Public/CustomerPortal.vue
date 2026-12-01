@@ -29,26 +29,24 @@ const siteLogo = computed(() => page.props.app?.site?.logo_url || '/assets/image
 
 const activeTab = usePersistentTab('tab', 'vehicles', ['vehicles', 'quotes', 'orders', 'technical', 'insurance', 'appointments', 'invoices', 'garages', 'profile']);
 
+const portalRefreshing = ref(false);
 const portalLastSync = ref(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-let portalPollId = null;
 
-onMounted(() => {
-    portalPollId = setInterval(() => {
-        if (!props.authenticated || document.hidden || !navigator.onLine) return;
-        router.reload({
-            only: ['repairOrders', 'quotes', 'appointments', 'invoices', 'technicalInspections', 'insurancePolicies', 'insuranceClaims'],
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => {
-                portalLastSync.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-            },
-        });
-    }, 45000);
-});
-
-onBeforeUnmount(() => {
-    if (portalPollId) clearInterval(portalPollId);
-});
+function refreshPortal() {
+    if (!props.authenticated || portalRefreshing.value) return;
+    portalRefreshing.value = true;
+    router.reload({
+        only: ['repairOrders', 'quotes', 'appointments', 'invoices', 'technicalInspections', 'insurancePolicies', 'insuranceClaims'],
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            portalLastSync.value = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        },
+        onFinish: () => {
+            portalRefreshing.value = false;
+        },
+    });
+}
 
 function claimStatusLabel(status) {
     const map = {
@@ -416,10 +414,18 @@ const tabs = computed(() => [
                 </Link>
 
                 <div class="d-flex align-items-center gap-2">
-                    <span v-if="authenticated" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 d-none d-md-inline-flex align-items-center gap-1 small">
-                        <span class="rounded-circle bg-success d-inline-block" style="width: 7px; height: 7px;"></span>
-                        En direct · {{ portalLastSync }}
-                    </span>
+                    <button
+                        v-if="authenticated"
+                        type="button"
+                        class="btn btn-outline-success btn-sm rounded-pill px-3 d-inline-flex align-items-center gap-1"
+                        :disabled="portalRefreshing"
+                        title="Actualiser mes dossiers"
+                        @click="refreshPortal"
+                    >
+                        <span v-if="portalRefreshing" class="spinner-border spinner-border-sm"></span>
+                        <i v-else class="bi bi-arrow-clockwise"></i>
+                        <span class="d-none d-sm-inline">Actualiser</span>
+                    </button>
                     <PwaInstallButton variant="emerald" size="sm" label="Installer l'app" :compact="true" />
                     <Link href="/" class="cp-nav-btn">
                         <i class="bi bi-house-door"></i>

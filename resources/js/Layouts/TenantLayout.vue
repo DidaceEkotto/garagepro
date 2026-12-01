@@ -197,12 +197,7 @@ onMounted(() => {
     timerId = setInterval(() => {
         nowTs.value = Date.now();
     }, 1000);
-    fetchLiveBadges();
-    badgesPollTimer = setInterval(() => {
-        if (!document.hidden) {
-            fetchLiveBadges();
-        }
-    }, 45000);
+    // Les compteurs du menu sont déjà chargés via Inertia à chaque navigation (0 polling serveur)
 });
 
 onBeforeUnmount(() => {

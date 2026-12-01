@@ -154,9 +154,16 @@ function toggleLiveGpsShare(mission) {
     );
 }
 
-onMounted(() => {
-    feedTimer = setInterval(pollSosFeed, 20000);
-});
+const refreshingFeed = ref(false);
+
+async function manualRefreshSos() {
+    refreshingFeed.value = true;
+    try {
+        await pollSosFeed();
+    } finally {
+        refreshingFeed.value = false;
+    }
+}
 
 onBeforeUnmount(() => {
     if (feedTimer) clearInterval(feedTimer);
@@ -233,9 +240,15 @@ function fmt(n) {
                     <i class="bi me-1" :class="soundEnabled ? 'bi-volume-up-fill' : 'bi-volume-mute-fill'"></i>
                     {{ soundEnabled ? 'Son actif' : 'Son coupé' }}
                 </button>
-                <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2 small">
-                    <i class="bi bi-broadcast me-1"></i>{{ lastSyncedLabel }}
-                </span>
+                <button
+                    type="button"
+                    class="btn btn-outline-success btn-sm rounded-pill px-3"
+                    :disabled="refreshingFeed"
+                    @click="manualRefreshSos"
+                >
+                    <span v-if="refreshingFeed" class="spinner-border spinner-border-sm me-1"></span>
+                    <i v-else class="bi bi-arrow-clockwise me-1"></i>Actualiser
+                </button>
                 <a href="/sos-depannage" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill px-3">
                     <i class="bi bi-box-arrow-up-right me-1"></i>Page publique SOS
                 </a>
