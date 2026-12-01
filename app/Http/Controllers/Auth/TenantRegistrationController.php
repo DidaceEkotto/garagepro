@@ -383,6 +383,7 @@ class TenantRegistrationController extends Controller
                 'gender' => $data['gender'] ?? null,
                 'password' => $data['password'],
                 'is_active' => true,
+                'is_owner' => true,
             ]);
 
             $user->assignRole('gerant');

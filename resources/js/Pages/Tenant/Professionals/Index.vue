@@ -200,6 +200,7 @@ function resetPassword(p) {
                                     </div>
                                 </td>
                                 <td>
+                                    <span v-if="p.is_owner" class="badge bg-dark me-1">Propriétaire</span>
                                     <span v-for="r in p.roles" :key="r" class="badge bg-primary me-1">{{ r }}</span>
                                     <div class="small text-muted">{{ p.default_agency ?? '-' }}</div>
                                 </td>
@@ -217,21 +218,24 @@ function resetPassword(p) {
                                     </span>
                                 </td>
                                 <td v-if="canManage" class="text-end text-nowrap">
-                                    <button
-                                        type="button"
-                                        class="btn btn-outline-primary btn-sm me-1"
-                                        data-bs-toggle="modal"
-                                        data-bs-target="#modalEditProfessional"
-                                        @click="openEdit(p)"
-                                    >
-                                        Modifier
-                                    </button>
-                                    <button type="button" class="btn btn-outline-warning btn-sm me-1" title="Réinitialiser à 00000000" @click="resetPassword(p)">
-                                        MDP → 00000000
-                                    </button>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm" @click="toggleActive(p.id)">
-                                        {{ p.is_active ? 'Désactiver' : 'Activer' }}
-                                    </button>
+                                    <template v-if="!p.is_owner">
+                                        <button
+                                            type="button"
+                                            class="btn btn-outline-primary btn-sm me-1"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#modalEditProfessional"
+                                            @click="openEdit(p)"
+                                        >
+                                            Modifier
+                                        </button>
+                                        <button type="button" class="btn btn-outline-warning btn-sm me-1" title="Réinitialiser à 00000000" @click="resetPassword(p)">
+                                            MDP → 00000000
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" @click="toggleActive(p.id)">
+                                            {{ p.is_active ? 'Désactiver' : 'Activer' }}
+                                        </button>
+                                    </template>
+                                    <span v-else class="badge bg-light text-muted border">Compte principal protégé</span>
                                 </td>
                             </tr>
                         </tbody>

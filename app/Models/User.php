@@ -23,6 +23,7 @@ class User extends Authenticatable
 
     protected $attributes = [
         'is_active' => true,
+        'is_owner' => false,
         'failed_login_attempts' => 0,
     ];
 
@@ -36,6 +37,7 @@ class User extends Authenticatable
         'avatar_path',
         'password',
         'is_active',
+        'is_owner',
         'failed_login_attempts',
         'locked_until',
         'two_factor_secret',
@@ -54,10 +56,28 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'is_owner' => 'boolean',
             'failed_login_attempts' => 'integer',
             'locked_until' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Détermine si l'utilisateur est le propriétaire principal du compte.
+     */
+    public function isAccountOwner(): bool
+    {
+        if ($this->is_owner) {
+            return true;
+        }
+
+        $hasExplicitOwner = static::withoutTenantScope()
+            ->where('tenant_id', $this->tenant_id)
+            ->where('is_owner', true)
+            ->exists();
+
+        return ! $hasExplicitOwner && $this->hasRole('gerant');
     }
 
     public function defaultAgency(): BelongsTo

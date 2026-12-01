@@ -59,7 +59,15 @@ class ResolveTenantFromSubdomain
         }
 
         if ($tenant->status === Tenant::STATUS_SUSPENDED) {
-            abort(403, 'Ce compte garage est actuellement suspendu. Contactez le support.');
+            if ($user = Auth::guard('web')->user()) {
+                Auth::guard('web')->logout();
+                if ($request->hasSession()) {
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                }
+            }
+
+            abort(403, 'Votre établissement a été suspendu ou banni par l\'administration. Aucune connexion n\'est possible pour ce compte et ses sous-comptes.');
         }
 
         $this->tenantContext->setTenant($tenant);

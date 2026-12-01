@@ -36,6 +36,7 @@ class ProfessionalController extends Controller
                     'email' => $u->email,
                     'phone' => $u->phone,
                     'is_active' => $u->is_active,
+                    'is_owner' => (bool) $u->is_owner,
                     'roles' => $u->getRoleNames()->values(),
                     'role' => $u->getRoleNames()->first(),
                     'default_agency_id' => $u->default_agency_id,
@@ -160,6 +161,11 @@ class ProfessionalController extends Controller
     ): RedirectResponse {
         $this->authorize('update', $professional);
 
+        $actor = $request->user('web');
+        if ($professional->is_owner && (int) $professional->id !== (int) $actor->id) {
+            return back()->with('error', 'Vous ne pouvez pas modifier le compte du propriétaire principal.');
+        }
+
         $tenantId = $tenantContext->id();
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:150'],
@@ -236,6 +242,10 @@ class ProfessionalController extends Controller
     {
         $this->authorize('update', $professional);
 
+        if ($professional->is_owner) {
+            return back()->with('error', 'Impossible de désactiver le compte du propriétaire principal.');
+        }
+
         if ((int) $professional->id === (int) $request->user('web')->id) {
             return back()->with('error', 'Vous ne pouvez pas désactiver votre propre compte.');
         }
@@ -259,6 +269,10 @@ class ProfessionalController extends Controller
     public function resetPassword(Request $request, User $professional, TenantContext $tenantContext): RedirectResponse
     {
         $this->authorize('update', $professional);
+
+        if ($professional->is_owner && (int) $professional->id !== (int) $request->user('web')->id) {
+            return back()->with('error', 'Impossible de réinitialiser le mot de passe du propriétaire principal.');
+        }
 
         $professional->update([
             'password' => '00000000',

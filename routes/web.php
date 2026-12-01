@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureTenantOwner;
 use App\Http\Controllers\Admin\AdminAuthController;
 use App\Http\Controllers\Auth\PasswordResetOtpController;
 use App\Http\Controllers\Auth\TenantAuthController;
@@ -311,47 +312,53 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
             ->name('tenant.settings.whatsapp_bot_simulate');
     });
 
-    // SOS Dépannage côté Garage
-    Route::get('/depannage-sos', [RoadsideSosController::class, 'index'])->name('tenant.sos.index');
-    Route::get('/depannage-sos/feed', [RoadsideSosController::class, 'feed'])->name('tenant.sos.feed');
-    Route::post('/depannage-sos/{sosRequest}/offre', [RoadsideSosController::class, 'sendOffer'])->name('tenant.sos.offer');
-    Route::patch('/depannage-sos/{sosRequest}/statut', [RoadsideSosController::class, 'updateMissionStatus'])->name('tenant.sos.status');
+    // SOS Dépannage côté Garage (interdit aux mécaniciens et comptables)
+    Route::middleware(['tenant.type:garage', 'tenant.permission:receptions.manage|appointments.manage|settings.manage'])->group(function () {
+        Route::get('/depannage-sos', [RoadsideSosController::class, 'index'])->name('tenant.sos.index');
+        Route::get('/depannage-sos/feed', [RoadsideSosController::class, 'feed'])->name('tenant.sos.feed');
+        Route::post('/depannage-sos/{sosRequest}/offre', [RoadsideSosController::class, 'sendOffer'])->name('tenant.sos.offer');
+        Route::patch('/depannage-sos/{sosRequest}/statut', [RoadsideSosController::class, 'updateMissionStatus'])->name('tenant.sos.status');
+    });
 
     // Badges de notification temps réel de la sidebar (polling silencieux 10s)
     Route::get('/api/tenant/live-badges', LiveBadgesController::class)
         ->middleware('throttle:120,1')
         ->name('tenant.live_badges');
 
-    // Ma Vitrine & Prestations (photos établissement + services avec image facultative)
-    Route::get('/vitrine-prestations', [ShowcaseController::class, 'index'])->name('tenant.showcase.index');
-    Route::post('/vitrine-prestations/photos', [ShowcaseController::class, 'uploadPhotos'])->name('tenant.showcase.photos.upload');
-    Route::delete('/vitrine-prestations/photos', [ShowcaseController::class, 'deletePhoto'])->name('tenant.showcase.photos.delete');
-    Route::post('/vitrine-prestations/prestations', [ShowcaseController::class, 'storeService'])->name('tenant.showcase.services.store');
-    Route::post('/vitrine-prestations/prestations/{service}', [ShowcaseController::class, 'updateService'])->name('tenant.showcase.services.update');
-    Route::delete('/vitrine-prestations/prestations/{service}', [ShowcaseController::class, 'deleteService'])->name('tenant.showcase.services.delete');
+    // Ma Vitrine & Prestations (réservé gérant / paramètres — interdit aux mécaniciens et comptables)
+    Route::middleware('tenant.permission:settings.manage')->group(function () {
+        Route::get('/vitrine-prestations', [ShowcaseController::class, 'index'])->name('tenant.showcase.index');
+        Route::post('/vitrine-prestations/photos', [ShowcaseController::class, 'uploadPhotos'])->name('tenant.showcase.photos.upload');
+        Route::delete('/vitrine-prestations/photos', [ShowcaseController::class, 'deletePhoto'])->name('tenant.showcase.photos.delete');
+        Route::post('/vitrine-prestations/prestations', [ShowcaseController::class, 'storeService'])->name('tenant.showcase.services.store');
+        Route::post('/vitrine-prestations/prestations/{service}', [ShowcaseController::class, 'updateService'])->name('tenant.showcase.services.update');
+        Route::delete('/vitrine-prestations/prestations/{service}', [ShowcaseController::class, 'deleteService'])->name('tenant.showcase.services.delete');
+    });
 
-    // Assistant IA Diagnostic Automobile (Gemini — isolé par tenant)
-    Route::get('/assistant-ia', [AiDiagnosticController::class, 'index'])->name('tenant.ai_diagnostic.index');
-    Route::post('/assistant-ia/messages', [AiDiagnosticController::class, 'send'])
-        ->middleware('throttle:30,1')
-        ->name('tenant.ai_diagnostic.send');
-    Route::post('/assistant-ia/comparer-ecu', [AiDiagnosticController::class, 'compareEcu'])
-        ->middleware('throttle:15,1')
-        ->name('tenant.ai_diagnostic.compare_ecu');
-    Route::post('/assistant-ia/diagnostic-acoustique', [AiDiagnosticController::class, 'acousticDiagnostic'])
-        ->middleware('throttle:15,1')
-        ->name('tenant.ai_diagnostic.acoustic');
-    Route::post('/assistant-ia/messages/{messageId}/creer-devis', [AiDiagnosticController::class, 'createQuoteFromMessage'])
-        ->name('tenant.ai_diagnostic.create_quote');
-    Route::post('/assistant-ia/messages/{messageId}/appliquer-or', [AiDiagnosticController::class, 'applyToRepairOrder'])
-        ->name('tenant.ai_diagnostic.apply_ro');
-    Route::post('/assistant-ia/messages/{messageId}/expliquer-client', [AiDiagnosticController::class, 'explainForClient'])
-        ->name('tenant.ai_diagnostic.explain_client');
-    Route::post('/assistant-ia/messages/{messageId}/envoyer-whatsapp', [AiDiagnosticController::class, 'sendClientWhatsapp'])
-        ->name('tenant.ai_diagnostic.send_whatsapp');
-    Route::post('/assistant-ia/messages/{messageId}/feedback', [AiDiagnosticController::class, 'submitFeedback'])
-        ->name('tenant.ai_diagnostic.feedback');
-    Route::delete('/assistant-ia/{conversationId}', [AiDiagnosticController::class, 'destroy'])->name('tenant.ai_diagnostic.destroy');
+    // Assistant IA Diagnostic Automobile (interdit au comptable)
+    Route::middleware('tenant.permission:diagnostics.manage|repair_orders.view|repair_orders.view_own|settings.manage')->group(function () {
+        Route::get('/assistant-ia', [AiDiagnosticController::class, 'index'])->name('tenant.ai_diagnostic.index');
+        Route::post('/assistant-ia/messages', [AiDiagnosticController::class, 'send'])
+            ->middleware('throttle:30,1')
+            ->name('tenant.ai_diagnostic.send');
+        Route::post('/assistant-ia/comparer-ecu', [AiDiagnosticController::class, 'compareEcu'])
+            ->middleware('throttle:15,1')
+            ->name('tenant.ai_diagnostic.compare_ecu');
+        Route::post('/assistant-ia/diagnostic-acoustique', [AiDiagnosticController::class, 'acousticDiagnostic'])
+            ->middleware('throttle:15,1')
+            ->name('tenant.ai_diagnostic.acoustic');
+        Route::post('/assistant-ia/messages/{messageId}/creer-devis', [AiDiagnosticController::class, 'createQuoteFromMessage'])
+            ->name('tenant.ai_diagnostic.create_quote');
+        Route::post('/assistant-ia/messages/{messageId}/appliquer-or', [AiDiagnosticController::class, 'applyToRepairOrder'])
+            ->name('tenant.ai_diagnostic.apply_ro');
+        Route::post('/assistant-ia/messages/{messageId}/expliquer-client', [AiDiagnosticController::class, 'explainForClient'])
+            ->name('tenant.ai_diagnostic.explain_client');
+        Route::post('/assistant-ia/messages/{messageId}/envoyer-whatsapp', [AiDiagnosticController::class, 'sendClientWhatsapp'])
+            ->name('tenant.ai_diagnostic.send_whatsapp');
+        Route::post('/assistant-ia/messages/{messageId}/feedback', [AiDiagnosticController::class, 'submitFeedback'])
+            ->name('tenant.ai_diagnostic.feedback');
+        Route::delete('/assistant-ia/{conversationId}', [AiDiagnosticController::class, 'destroy'])->name('tenant.ai_diagnostic.destroy');
+    });
 
     // Mode Hors Ligne & Synchronisation (PWA / IndexedDB)
     Route::get('/offline/ping', [OfflineSyncController::class, 'ping'])
@@ -660,16 +667,18 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
 Route::get('/messages/pieces-jointes/{message}/{index}', [MessageController::class, 'downloadAttachment'])
     ->name('messages.attachment.download');
 
-// Abonnement & retour SaSPay (accessibles même en mode lecture seule pour permettre le renouvellement)
+// Abonnement & retour SaSPay (strictement réservés au propriétaire principal du compte)
 Route::middleware('tenant.auth')->group(function () {
-    Route::get('/abonnement', [PaymentController::class, 'subscriptionPage'])->name('tenant.subscription.index');
-    Route::post('/abonnement/payer', [PaymentController::class, 'paySubscription'])->name('tenant.subscription.pay');
-    Route::get('/abonnement/export/pdf', [PaymentController::class, 'exportSubscriptionsPdf'])->name('tenant.subscription.export.pdf');
-    Route::get('/abonnement/export/excel', [PaymentController::class, 'exportSubscriptionsExcel'])->name('tenant.subscription.export.excel');
+    Route::middleware(EnsureTenantOwner::class)->group(function () {
+        Route::get('/abonnement', [PaymentController::class, 'subscriptionPage'])->name('tenant.subscription.index');
+        Route::post('/abonnement/payer', [PaymentController::class, 'paySubscription'])->name('tenant.subscription.pay');
+        Route::get('/abonnement/export/pdf', [PaymentController::class, 'exportSubscriptionsPdf'])->name('tenant.subscription.export.pdf');
+        Route::get('/abonnement/export/excel', [PaymentController::class, 'exportSubscriptionsExcel'])->name('tenant.subscription.export.excel');
+        Route::post('/affiliation/payer-abonnement', [AffiliationController::class, 'paySubscription'])->name('tenant.affiliation.pay');
+    });
     Route::middleware('tenant.permission:settings.manage')->group(function () {
         Route::get('/affiliation', [AffiliationController::class, 'index'])->name('tenant.affiliation.index');
         Route::post('/affiliation', [AffiliationController::class, 'store'])->middleware('tenant.writable')->name('tenant.affiliation.store');
-        Route::post('/affiliation/payer-abonnement', [AffiliationController::class, 'paySubscription'])->name('tenant.affiliation.pay');
     });
     Route::get('/paiements/{payment}/retour', [PaymentController::class, 'returnCallback'])->name('tenant.payments.return');
 });

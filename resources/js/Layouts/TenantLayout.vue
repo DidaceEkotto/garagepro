@@ -238,21 +238,31 @@ const userInitials = computed(() => {
 });
 
 const userPermissions = computed(() => auth.value?.user?.permissions ?? []);
+const isOwner = computed(() => Boolean(auth.value?.user?.isOwner));
 
 function hasAnyPermission(perms) {
     if (!perms || perms.length === 0) return true;
     return perms.some((p) => userPermissions.value.includes(p));
 }
 
+function canSeeMenuItem(item, currentType) {
+    if (item.types && !item.types.includes(currentType)) return false;
+    if (item.ownerOnly && !isOwner.value) return false;
+    return hasAnyPermission(item.permissions);
+}
+
 const menuGroups = computed(() => {
     const currentType = tenant.value?.type || 'garage';
 
     if (tenant.value?.isReadOnly) {
+        if (!isOwner.value) {
+            return [];
+        }
         return [
             {
                 title: t('layout.settings'),
                 items: [
-                    { label: t('layout.subscription'), href: '/abonnement', icon: 'bi-credit-card', permissions: [] },
+                    { label: t('layout.subscription'), href: '/abonnement', icon: 'bi-credit-card', permissions: [], ownerOnly: true },
                 ],
             },
         ];
@@ -282,11 +292,11 @@ const menuGroups = computed(() => {
                 title: t('layout.settings'),
                 items: [
                     { label: t('layoutExtra.messaging'), href: '/messagerie', icon: 'bi-chat-dots', permissions: [] },
-                    { label: 'Ma Vitrine', href: '/vitrine-prestations', icon: 'bi-shop-window', permissions: [] },
+                    { label: 'Ma Vitrine', href: '/vitrine-prestations', icon: 'bi-shop-window', permissions: ['settings.manage'] },
                     { label: t('layout.professionals'), href: '/professionnels', icon: 'bi-person-plus', permissions: ['users.view', 'users.manage'] },
                     { label: t('layout.settings'), href: '/parametres-espace', icon: 'bi-gear', permissions: ['settings.manage'] },
                     { label: t('layoutExtra.affiliation'), href: '/affiliation', icon: 'bi-ticket-perforated', permissions: ['settings.manage', 'payments.manage'] },
-                    { label: t('layout.subscription'), href: '/abonnement', icon: 'bi-credit-card', permissions: ['settings.manage', 'payments.manage'] },
+                    { label: t('layout.subscription'), href: '/abonnement', icon: 'bi-credit-card', permissions: [], ownerOnly: true },
                 ],
             },
         ];
@@ -294,7 +304,7 @@ const menuGroups = computed(() => {
         return partsGroups
             .map((group) => ({
                 ...group,
-                items: group.items.filter((item) => hasAnyPermission(item.permissions)),
+                items: group.items.filter((item) => canSeeMenuItem(item, currentType)),
             }))
             .filter((group) => group.items.length > 0);
     }
@@ -304,7 +314,7 @@ const menuGroups = computed(() => {
             title: t('layout.dashboard'),
             items: [
                 { label: t('layout.dashboard'), href: '/tableau-de-bord', icon: 'bi-speedometer2', permissions: [] },
-                { label: t('layoutExtra.aiAssistant'), href: '/assistant-ia', icon: 'bi-stars', permissions: [] },
+                { label: t('layoutExtra.aiAssistant'), href: '/assistant-ia', icon: 'bi-stars', permissions: ['diagnostics.manage', 'repair_orders.view', 'repair_orders.view_own', 'settings.manage'] },
             ],
         },
         {
@@ -344,33 +354,20 @@ const menuGroups = computed(() => {
                 { label: t('layout.professionals'), href: '/professionnels', icon: 'bi-person-plus', permissions: ['users.view', 'users.manage'] },
                 { label: t('layout.hr'), href: '/rh', icon: 'bi-person-badge', permissions: ['hr.manage'] },
                 { label: t('layoutExtra.messaging'), href: '/messagerie', icon: 'bi-chat-dots', permissions: [], badge: unreadMessagesCount.value },
-                { label: 'Ma Vitrine & Prestations', href: '/vitrine-prestations', icon: 'bi-shop-window', permissions: [] },
-                { label: 'SOS Dépannage', href: '/depannage-sos', icon: 'bi-geo-alt-fill', permissions: [] },
+                { label: 'Ma Vitrine & Prestations', href: '/vitrine-prestations', icon: 'bi-shop-window', permissions: ['settings.manage'] },
+                { label: 'SOS Dépannage', href: '/depannage-sos', icon: 'bi-geo-alt-fill', permissions: ['receptions.manage', 'appointments.manage', 'settings.manage'], types: ['garage'] },
                 { label: t('layoutExtra.afterSales'), href: '/apres-vente', icon: 'bi-award', permissions: ['after_sales.manage'] },
                 { label: t('layout.settings'), href: '/parametres-espace', icon: 'bi-gear', permissions: ['settings.manage'] },
                 { label: t('layoutExtra.affiliation'), href: '/affiliation', icon: 'bi-ticket-perforated', permissions: ['settings.manage', 'payments.manage'] },
-                { label: t('layout.subscription'), href: '/abonnement', icon: 'bi-credit-card', permissions: ['settings.manage', 'payments.manage'] },
+                { label: t('layout.subscription'), href: '/abonnement', icon: 'bi-credit-card', permissions: [], ownerOnly: true },
             ],
         },
     ];
 
-    if (tenant.value?.isReadOnly) {
-        return [
-            {
-                title: t('layout.settings'),
-                items: [
-                    { label: t('layout.subscription'), href: '/abonnement', icon: 'bi-credit-card', permissions: [] },
-                ],
-            },
-        ];
-    }
-
     return rawGroups
         .map((group) => ({
             ...group,
-            items: group.items.filter(
-                (item) => (!item.types || item.types.includes(currentType)) && hasAnyPermission(item.permissions)
-            ),
+            items: group.items.filter((item) => canSeeMenuItem(item, currentType)),
         }))
         .filter((group) => group.items.length > 0);
 });
@@ -454,8 +451,8 @@ function resetDemo() {
                     </ul>
                 </div>
 
-                <!-- Menu déroulant Marketplace -->
-                <div v-if="!tenant?.isReadOnly && (tenant?.type === 'garage' || tenant?.type === 'centre_technique' || !tenant?.type)" class="mb-3">
+                <!-- Menu déroulant Marketplace (interdit aux mécaniciens et comptables) -->
+                <div v-if="!tenant?.isReadOnly && (tenant?.type === 'garage' || tenant?.type === 'centre_technique' || !tenant?.type) && hasAnyPermission(['stock.manage', 'settings.manage'])" class="mb-3">
                     <button
                         type="button"
                         class="tenant-sidebar-link w-100 border-0 bg-transparent d-flex align-items-center justify-content-between py-2 px-3 small fw-semibold"
@@ -755,7 +752,7 @@ function resetDemo() {
                         </ul>
                     </div>
 
-                    <div v-if="!tenant?.isReadOnly && (tenant?.type === 'garage' || tenant?.type === 'centre_technique' || !tenant?.type)" class="mb-3">
+                    <div v-if="!tenant?.isReadOnly && (tenant?.type === 'garage' || tenant?.type === 'centre_technique' || !tenant?.type) && hasAnyPermission(['stock.manage', 'settings.manage'])" class="mb-3">
                         <div class="tenant-sidebar-group-title px-2 mb-1">
                             {{ t('layoutExtra.marketplace') }}
                         </div>

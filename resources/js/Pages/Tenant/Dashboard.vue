@@ -5,6 +5,7 @@ import { computed, reactive } from 'vue';
 
 const props = defineProps({
     tenantType: { type: String, default: 'garage' },
+    canViewFinancials: { type: Boolean, default: false },
     technicalKpis: { type: Object, default: null },
     insuranceKpis: { type: Object, default: null },
     partsShopKpis: { type: Object, default: null },
@@ -366,7 +367,7 @@ const statusColors = [
 
         <!-- KPIs -->
         <div class="row g-3 mb-4">
-            <div class="col-sm-6 col-xl-3">
+            <div v-if="canViewFinancials" class="col-sm-6 col-xl-3">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-center mb-2">
@@ -389,7 +390,7 @@ const statusColors = [
                     </div>
                 </div>
             </div>
-            <div class="col-sm-6 col-xl-3">
+            <div v-if="canViewFinancials" class="col-sm-6 col-xl-3">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-center mb-2">
@@ -416,8 +417,8 @@ const statusColors = [
 
         <!-- Graphiques -->
         <div class="row g-4 mb-4">
-            <!-- Graphique en barres CA 6 mois -->
-            <div class="col-lg-7">
+            <!-- Graphique en barres CA 6 mois (uniquement Propriétaire, Gérant, Comptable) -->
+            <div v-if="canViewFinancials" class="col-lg-7">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
                         <span>Chiffre d'affaires (6 derniers mois)</span>
@@ -448,7 +449,7 @@ const statusColors = [
             </div>
 
             <!-- Répartition des OR par statut -->
-            <div class="col-lg-5">
+            <div :class="canViewFinancials ? 'col-lg-5' : 'col-12'">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
                         <span>Activité Atelier par statut</span>
@@ -487,19 +488,19 @@ const statusColors = [
                             <th>Client</th>
                             <th>Véhicule</th>
                             <th>Statut</th>
-                            <th class="text-end">Total TTC</th>
+                            <th v-if="canViewFinancials" class="text-end">Total TTC</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-if="!recentOrders?.length">
-                            <td colspan="5" class="text-center text-muted py-4 small">Aucun ordre de réparation pour le moment.</td>
+                            <td :colspan="canViewFinancials ? 5 : 4" class="text-center text-muted py-4 small">Aucun ordre de réparation pour le moment.</td>
                         </tr>
                         <tr v-for="o in recentOrders" :key="o.id">
                             <td class="fw-bold">{{ o.order_number }}</td>
                             <td>{{ o.customer?.name }}</td>
                             <td>{{ o.vehicle?.license_plate }}</td>
                             <td><span class="badge bg-primary">{{ o.status }}</span></td>
-                            <td class="text-end">{{ fmt(o.total_ttc) }}</td>
+                            <td v-if="canViewFinancials" class="text-end">{{ fmt(o.total_ttc) }}</td>
                         </tr>
                     </tbody>
                 </table>

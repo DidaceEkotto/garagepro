@@ -74,6 +74,20 @@ class TenantAuthController extends Controller
             ])->onlyInput('email');
         }
 
+        $tenantRecord = $user->tenant_id ? Tenant::find($user->tenant_id) : null;
+        if ($tenantRecord && $tenantRecord->status === Tenant::STATUS_SUSPENDED) {
+            AuditLog::record(
+                action: 'auth.login_suspended_tenant_blocked',
+                subject: $user,
+                tenantId: $user->tenant_id,
+                request: $request
+            );
+
+            return back()->withErrors([
+                'email' => 'Votre établissement a été suspendu ou banni par l\'administration. Aucune connexion n\'est possible pour ce compte et ses sous-comptes.',
+            ])->onlyInput('email');
+        }
+
         if (! $user->is_active) {
             AuditLog::record(
                 action: 'auth.login_inactive_blocked',
@@ -82,7 +96,9 @@ class TenantAuthController extends Controller
                 request: $request
             );
 
-            return $this->recordIpFailure($request, $ip, $failKey, $blockKey);
+            return back()->withErrors([
+                'email' => 'Votre compte a été désactivé par le gérant de votre établissement. Veuillez le contacter.',
+            ])->onlyInput('email');
         }
 
         if (! Hash::check($password, $user->password)) {

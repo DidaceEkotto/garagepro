@@ -140,6 +140,8 @@ class DashboardController extends Controller
         ] : null;
 
         $user = Auth::guard('web')->user();
+        $canViewFinancials = $user && ($user->isAccountOwner() || $user->hasAnyRole(['gerant', 'comptable']));
+
         $isWorkshop = in_array($tenantType, [Tenant::TYPE_GARAGE, Tenant::TYPE_TECHNICAL_CENTER], true);
         $mechanicWorkspace = ($isWorkshop && $user)
             ? app(WorkshopAssignmentService::class)->mechanicWorkspaceData($user->id)
@@ -171,20 +173,21 @@ class DashboardController extends Controller
 
         return Inertia::render('Tenant/Dashboard', [
             'tenantType' => $tenantType,
+            'canViewFinancials' => $canViewFinancials,
             'technicalKpis' => $technicalKpis,
-            'insuranceKpis' => $insuranceKpis,
-            'partsShopKpis' => $partsShopKpis,
+            'insuranceKpis' => $canViewFinancials ? $insuranceKpis : null,
+            'partsShopKpis' => $canViewFinancials ? $partsShopKpis : null,
             'mechanicWorkspace' => $mechanicWorkspace,
             'workshopLiveTracker' => $workshopLiveTracker,
             'kpis' => [
-                'monthRevenue' => $monthRevenue,
-                'unpaidTotal' => $unpaidTotal,
+                'monthRevenue' => $canViewFinancials ? $monthRevenue : null,
+                'unpaidTotal' => $canViewFinancials ? $unpaidTotal : null,
                 'activeOrdersCount' => $activeOrdersCount,
                 'receptionsMonth' => $receptionsMonth,
                 'lowStockCount' => $lowStockCount,
                 'customersCount' => $customersCount,
             ],
-            'revenueSeries' => $revenueSeries,
+            'revenueSeries' => $canViewFinancials ? $revenueSeries : [],
             'ordersByStatus' => $ordersByStatus,
             'recentOrders' => $recentOrders,
         ]);

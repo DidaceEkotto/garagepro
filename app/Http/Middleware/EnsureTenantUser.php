@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Tenant;
 use App\Services\AppointmentReminderService;
 use App\Services\HrAttendanceAlertService;
 use App\Services\MaintenanceReminderService;
@@ -30,11 +31,28 @@ class EnsureTenantUser
             return redirect()->route('tenant.login');
         }
 
-        if (! $user->is_active) {
+        $tenant = $this->tenantContext->getTenant();
+        if ($tenant && $tenant->status === Tenant::STATUS_SUSPENDED) {
             Auth::guard('web')->logout();
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
 
             return redirect()->route('tenant.login')->withErrors([
-                'email' => 'Votre compte utilisateur est désactivé.',
+                'email' => 'Votre établissement a été suspendu ou banni par l\'administration. Aucune connexion n\'est possible.',
+            ]);
+        }
+
+        if (! $user->is_active) {
+            Auth::guard('web')->logout();
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            return redirect()->route('tenant.login')->withErrors([
+                'email' => 'Votre compte a été désactivé par le gérant de votre établissement. Veuillez le contacter.',
             ]);
         }
 
