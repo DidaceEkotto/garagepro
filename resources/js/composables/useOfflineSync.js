@@ -281,8 +281,9 @@ async function refreshBootstrapCache() {
 }
 
 /**
- * Pré-cache discrètement TOUTES les pages du menu autorisées pour le rôle connecté
- * ainsi que les chunks JS/CSS Vite afin que l'utilisateur puisse travailler hors ligne sans interruption.
+ * Enregistre les URLs du menu pour le bouton manuel « Mettre à jour le cache ».
+ * Ne lance PLUS de rafale automatique à la connexion (évite la saturation 508 sur hébergement mutualisé LWS).
+ * Chaque page visitée est déjà mise en cache automatiquement à 0 requête supplémentaire.
  */
 async function precacheMenuPages(urls = [], options = {}) {
     const force = Boolean(options?.force);
@@ -291,17 +292,16 @@ async function precacheMenuPages(urls = [], options = {}) {
         lastMenuUrls = Array.from(new Set(urls));
     }
 
-    if (!activeTenantId.value || !isOnline.value || !Array.isArray(list) || list.length === 0) {
+    if (!force) {
         return;
     }
-    if (!force && precachedForTenant === activeTenantId.value) {
+
+    if (!activeTenantId.value || !isOnline.value || !Array.isArray(list) || list.length === 0) {
         return;
     }
     if (isPrecaching.value) {
         return;
     }
-
-    precachedForTenant = activeTenantId.value;
 
     const filtered = Array.from(
         new Set(
@@ -313,18 +313,13 @@ async function precacheMenuPages(urls = [], options = {}) {
         return;
     }
 
-    const delayMs = force ? 100 : 1200;
-
     setTimeout(async () => {
         if (!isOnline.value) return;
         isPrecaching.value = true;
         precacheTotal.value = filtered.length;
         precacheDone.value = 0;
 
-        // 1. Pré-cacher tous les chunks JS/CSS du manifeste Vite en arrière-plan
-        precacheBuildAssets(force);
-
-        // 2. Pré-cacher chaque page Inertia du menu avec le bon X-Inertia-Version
+        // Pré-cacher chaque page Inertia séquentiellement et doucement (1 req / 1,2s pour protéger le serveur)
         try {
             for (const path of filtered) {
                 if (!isOnline.value) break;
@@ -348,18 +343,18 @@ async function precacheMenuPages(urls = [], options = {}) {
                 } catch {
                     // Non bloquant
                 }
-                await new Promise((r) => setTimeout(r, force ? 100 : 200));
+                await new Promise((r) => setTimeout(r, 1200));
             }
         } finally {
             isPrecaching.value = false;
-            if (force && precacheDone.value > 0) {
+            if (precacheDone.value > 0) {
                 showNotice(
                     `Cache hors ligne mis à jour (${precacheDone.value}/${precacheTotal.value} pages prêtes).`,
                     'success'
                 );
             }
         }
-    }, delayMs);
+    }, 150);
 }
 
 async function refreshOfflineCache() {
@@ -913,9 +908,14 @@ function initOfflineSync(tenantId) {
         refreshQueueAndLogs();
         loadLeaseAndCheckClock();
         if (isOnline.value) {
-            pingServer().then((ok) => {
-                if (ok) refreshBootstrapCache();
-            });
+            const bootKey = `mboacar_boot_ts_${tenantId}`;
+            const lastBoot = Number(sessionStorage.getItem(bootKey) || 0);
+            if (Date.now() - lastBoot > 10 * 60 * 1000) {
+                sessionStorage.setItem(bootKey, String(Date.now()));
+                pingServer().then((ok) => {
+                    if (ok) refreshBootstrapCache();
+                });
+            }
         }
     }
 
@@ -1078,7 +1078,7 @@ function initOfflineSync(tenantId) {
                 await syncNow();
             }
         }
-    }, 30000);
+    }, 60000);
 }
 
 const pendingCount = computed(() => queueItems.value.filter((i) => i.status === 'pending' || i.status === 'syncing').length);

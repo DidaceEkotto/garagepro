@@ -198,7 +198,11 @@ onMounted(() => {
         nowTs.value = Date.now();
     }, 1000);
     fetchLiveBadges();
-    badgesPollTimer = setInterval(fetchLiveBadges, 10000);
+    badgesPollTimer = setInterval(() => {
+        if (!document.hidden) {
+            fetchLiveBadges();
+        }
+    }, 45000);
 });
 
 onBeforeUnmount(() => {

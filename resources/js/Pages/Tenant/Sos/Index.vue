@@ -155,7 +155,7 @@ function toggleLiveGpsShare(mission) {
 }
 
 onMounted(() => {
-    feedTimer = setInterval(pollSosFeed, 6000);
+    feedTimer = setInterval(pollSosFeed, 20000);
 });
 
 onBeforeUnmount(() => {

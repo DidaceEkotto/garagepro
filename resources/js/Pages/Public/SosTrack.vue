@@ -167,7 +167,7 @@ onMounted(() => {
             if (document.visibilityState === 'visible') {
                 router.reload({ only: ['sos'], preserveScroll: true });
             }
-        }, 10000);
+        }, 20000);
     }
 });
 
@@ -395,7 +395,7 @@ onBeforeUnmount(() => {
                                     <span class="badge bg-primary-subtle text-primary rounded-pill ms-1">{{ sos.offers?.length || 0 }}</span>
                                 </h2>
                                 <div class="text-muted" style="font-size: 0.75rem;">
-                                    Actualisation automatique toutes les 10 secondes
+                                    Actualisation automatique toutes les 20 secondes
                                 </div>
                             </div>
                             <div class="d-flex align-items-center gap-2">

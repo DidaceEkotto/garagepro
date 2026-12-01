@@ -185,7 +185,11 @@ async function copyTrackingUrl() {
 
 onMounted(() => {
     resolveDeliveryCoords();
-    chatPollTimer = setInterval(fetchMessages, 5000);
+    chatPollTimer = setInterval(() => {
+        if (!document.hidden) {
+            fetchMessages();
+        }
+    }, 15000);
 });
 
 onBeforeUnmount(() => {
