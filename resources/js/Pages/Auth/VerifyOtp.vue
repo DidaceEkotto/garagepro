@@ -73,6 +73,20 @@ function skipVerification() {
 
             <div class="card border-0 shadow-sm rounded-4">
                 <div class="card-body p-4 p-md-5">
+                    <div class="mb-4">
+                        <button
+                            type="button"
+                            class="btn w-100 py-2 px-3 rounded-3 fw-bold shadow-sm d-flex align-items-center justify-content-center gap-2 text-dark"
+                            style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%); border: 1px solid #d97706;"
+                            @click="skipVerification"
+                        >
+                            <i class="bi bi-clock-history fs-5 flex-shrink-0"></i>
+                            <span class="small text-start lh-sm">
+                                Cliquez-ici pour passer cette étape et valider votre WhatsApp plus tard (délai 60 jours)
+                            </span>
+                        </button>
+                    </div>
+
                     <div class="text-center mb-4">
                         <span class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3"
                             :class="channel === 'email' ? 'bg-primary bg-opacity-10 text-primary' : 'bg-success bg-opacity-10 text-success'"
@@ -132,16 +146,6 @@ function skipVerification() {
                             <span v-if="resendLeft > 0">{{ t('otp.resendWait', { time: formatMmSs(resendLeft) }) }}</span>
                             <span v-else>{{ t('otp.resendBtn') }}</span>
                         </button>
-
-                        <div class="border-top mt-3 pt-3">
-                            <button
-                                type="button"
-                                class="btn btn-link btn-sm text-decoration-none text-muted w-100"
-                                @click="skipVerification"
-                            >
-                                <i class="bi bi-clock-history me-1"></i>Passer cette étape et valider mon WhatsApp plus tard (délai 60 jours)
-                            </button>
-                        </div>
                     </div>
                 </div>
             </div>
