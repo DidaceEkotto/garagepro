@@ -6,6 +6,7 @@ import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
 import { useLightbox } from '@/composables/useLightbox';
 import { useOfflineSync } from '@/composables/useOfflineSync';
+import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 
@@ -28,7 +29,7 @@ const offlinePolicies = pendingItemsForEntity('insurance_policy');
 const offlineClaims = pendingItemsForEntity('insurance_claim');
 const isInsuranceSpace = computed(() => props.tenantType === 'assurance');
 
-const activeTab = ref('claims');
+const activeTab = usePersistentTab('tab', 'claims', ['claims', 'policies']);
 const approvingClaim = ref(null);
 const editingPolicy = ref(null);
 

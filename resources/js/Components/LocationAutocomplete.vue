@@ -6,6 +6,7 @@ const props = defineProps({
     country: { type: String, default: '' },
     placeholder: { type: String, default: 'Tapez votre quartier, rue ou ville (OpenStreetMap)...' },
     required: { type: Boolean, default: false },
+    size: { type: String, default: '' }, // '' | 'sm'
 });
 
 const emit = defineEmits(['update:modelValue', 'select']);
@@ -101,21 +102,28 @@ function useGps() {
         { enableHighAccuracy: true, timeout: 10000 }
     );
 }
+function hideDelayed() {
+    setTimeout(() => {
+        open.value = false;
+    }, 180);
+}
 </script>
 
 <template>
     <div class="position-relative">
-        <div class="input-group">
+        <div class="input-group" :class="{ 'input-group-sm': size === 'sm' }">
             <span class="input-group-text bg-white"><i class="bi bi-geo-alt-fill text-primary"></i></span>
             <input
                 :value="query"
                 type="text"
-                class="form-control"
+                class="form-control text-dark bg-white"
+                :class="{ 'form-control-sm': size === 'sm' }"
                 :placeholder="placeholder"
                 :required="required"
                 autocomplete="off"
                 @input="onInput"
                 @focus="results.length && (open = true)"
+                @blur="hideDelayed"
             />
             <button
                 type="button"
@@ -131,20 +139,21 @@ function useGps() {
 
         <div
             v-if="open && results.length"
-            class="list-group position-absolute w-100 shadow-lg mt-1"
+            class="list-group position-absolute w-100 shadow-lg mt-1 bg-white border rounded-3 overflow-hidden"
             style="z-index: 1060; max-height: 230px; overflow-y: auto;"
         >
             <button
                 v-for="(item, idx) in results"
                 :key="idx"
                 type="button"
-                class="list-group-item list-group-item-action py-2 px-3 text-start small"
-                @click="choose(item)"
+                class="list-group-item list-group-item-action py-2 px-3 text-start small bg-white text-dark"
+                style="color: #0f172a !important; background-color: #ffffff !important;"
+                @mousedown.prevent="choose(item)"
             >
-                <div class="fw-semibold text-dark">
-                    <i class="bi bi-pin-map-fill text-primary me-1"></i>{{ item.short_label || item.city }}
+                <div class="fw-semibold" style="color: #0f172a;">
+                    <i class="bi bi-pin-map-fill text-primary me-1"></i>{{ item.short_label || item.city || item.display_name }}
                 </div>
-                <div class="text-muted text-truncate" style="font-size: 0.72rem;">{{ item.display_name }}</div>
+                <div class="text-truncate" style="font-size: 0.72rem; color: #64748b;">{{ item.display_name }}</div>
             </button>
         </div>
     </div>

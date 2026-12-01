@@ -2,6 +2,7 @@
 import B2bNetworkChat from '@/Components/B2bNetworkChat.vue';
 import FileDropzone from '@/Components/FileDropzone.vue';
 import StaticModal from '@/Components/StaticModal.vue';
+import { usePersistentTab } from '@/composables/usePersistentTab';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
@@ -11,7 +12,7 @@ const props = defineProps({
     customers: { type: Array, default: () => [] },
 });
 
-const activeTab = ref('b2b');
+const activeTab = usePersistentTab('tab', 'b2b', ['b2b', 'classic']);
 const b2bUnread = ref(0);
 const customerSearch = ref('');
 const replyingMessage = ref(null);

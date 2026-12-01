@@ -1,12 +1,14 @@
 <script setup>
+import LocationAutocomplete from '@/Components/LocationAutocomplete.vue';
 import { useLightbox } from '@/composables/useLightbox';
+import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Link } from '@inertiajs/vue3';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const emit = defineEmits(['unread-change']);
 const { openLightbox } = useLightbox();
 
-const subView = ref('chat'); // chat | sos
+const subView = usePersistentTab('sub', 'chat', ['chat', 'sos']); // chat | sos
 const loading = ref(true);
 const sending = ref(false);
 const errorMsg = ref('');
@@ -400,15 +402,25 @@ function onSearchInput() {
 }
 
 function selectOsmPlace(place) {
+    const primaryLabel = place.short_label || place.city || place.display_name || '';
     selectedOsmLocation.value = {
-        label: place.label || place.city || '',
-        city: place.city || place.label || '',
+        label: primaryLabel,
+        city: place.city || primaryLabel,
         lat: Number(place.lat),
         lon: Number(place.lon),
     };
-    searchQuery.value = place.city || place.label || '';
+    searchQuery.value = primaryLabel;
     showAutocomplete.value = false;
     osmSuggestions.value = [];
+    fetchState(true);
+}
+
+function submitDirectorySearch() {
+    if (osmSuggestions.value.length && !directory.value.length) {
+        selectOsmPlace(osmSuggestions.value[0]);
+        return;
+    }
+    showAutocomplete.value = false;
     fetchState(true);
 }
 
@@ -507,8 +519,14 @@ onBeforeUnmount(() => {
                                 </select>
                             </div>
                             <div class="mb-2">
-                                <label class="form-label small fw-semibold">Ville ciblée</label>
-                                <input v-model="sosForm.city" type="text" class="form-control form-control-sm" placeholder="Ex: Douala, Yaoundé..." />
+                                <label class="form-label small fw-semibold">Ville ciblée (OpenStreetMap)</label>
+                                <LocationAutocomplete
+                                    v-model="sosForm.city"
+                                    :country="myCountry"
+                                    size="sm"
+                                    placeholder="Ville ou quartier (OpenStreetMap)..."
+                                    @select="(loc) => { sosForm.city = loc.city || loc.formatted_location || ''; }"
+                                />
                             </div>
                             <div class="mb-2">
                                 <label class="form-label small fw-semibold">Besoin (Titre court)</label>
@@ -534,7 +552,15 @@ onBeforeUnmount(() => {
                 <div class="card border-0 shadow-sm">
                     <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <span class="fw-bold small"><i class="bi bi-geo-alt-fill text-danger me-1"></i>Demandes actives des confrères</span>
-                        <input v-model="sosCityFilter" type="search" class="form-control form-control-sm" style="max-width: 200px;" placeholder="Filtrer par ville..." />
+                        <div style="min-width: 240px; max-width: 300px;">
+                            <LocationAutocomplete
+                                v-model="sosCityFilter"
+                                :country="myCountry"
+                                size="sm"
+                                placeholder="Filtrer par ville (OpenStreetMap)..."
+                                @select="(loc) => { sosCityFilter = loc.city || ''; }"
+                            />
+                        </div>
                     </div>
                     <div class="list-group list-group-flush">
                         <div v-if="!sosRequests.length" class="p-4 text-center text-muted small">
@@ -613,12 +639,13 @@ onBeforeUnmount(() => {
                                     <input
                                         v-model="searchQuery"
                                         type="text"
-                                        class="form-control border-start-0"
+                                        class="form-control border-start-0 text-dark bg-white"
                                         placeholder="Structure ou lieu (OpenStreetMap)..."
                                         autocomplete="off"
                                         @input="onSearchInput"
                                         @focus="showAutocomplete = searchQuery.trim().length >= 1"
                                         @blur="hideAutocompleteDelayed"
+                                        @keydown.enter.prevent="submitDirectorySearch"
                                     />
                                     <button
                                         v-if="searchQuery || selectedOsmLocation"
@@ -645,24 +672,25 @@ onBeforeUnmount(() => {
                                 <!-- Menu d'autocomplétion combiné (Structures + OpenStreetMap) -->
                                 <div
                                     v-if="showAutocomplete && (directory.length || osmSuggestions.length || osmLoading)"
-                                    class="position-absolute start-0 end-0 mt-1 bg-white border rounded-3 shadow-lg overflow-hidden"
+                                    class="list-group position-absolute start-0 end-0 mt-1 bg-white border rounded-3 shadow-lg overflow-hidden"
                                     style="z-index: 1060; max-height: 300px; overflow-y: auto;"
                                 >
                                     <!-- Suggestions par nom de structure -->
                                     <template v-if="directory.length">
-                                        <div class="px-2 py-1 bg-light border-bottom text-muted fw-semibold" style="font-size: 0.7rem;">
+                                        <div class="px-2 py-1 bg-light border-bottom fw-semibold" style="font-size: 0.7rem; color: #475569;">
                                             <i class="bi bi-building me-1 text-success"></i>Structures partenaires ({{ directory.length }})
                                         </div>
                                         <button
                                             v-for="p in directory.slice(0, 5)"
                                             :key="'ac-p-' + p.id"
                                             type="button"
-                                            class="w-100 text-start btn btn-sm btn-link text-decoration-none text-dark px-2 py-2 border-bottom d-flex justify-content-between align-items-center gap-2"
+                                            class="list-group-item list-group-item-action w-100 text-start px-2 py-2 d-flex justify-content-between align-items-center gap-2 bg-white text-dark"
+                                            style="color: #0f172a !important; background-color: #ffffff !important;"
                                             @mousedown.prevent="selectStructureFromAutocomplete(p)"
                                         >
                                             <div class="min-w-0">
-                                                <div class="fw-semibold text-truncate" style="font-size: 0.8rem;">{{ p.name }}</div>
-                                                <div class="text-muted text-truncate" style="font-size: 0.7rem;">
+                                                <div class="fw-semibold text-truncate" style="font-size: 0.8rem; color: #0f172a;">{{ p.name }}</div>
+                                                <div class="text-truncate" style="font-size: 0.7rem; color: #64748b;">
                                                     {{ p.type_label }}<span v-if="p.formatted_location"> • {{ p.formatted_location }}</span>
                                                 </div>
                                             </div>
@@ -671,7 +699,7 @@ onBeforeUnmount(() => {
                                     </template>
 
                                     <!-- Suggestions de lieux OpenStreetMap -->
-                                    <div class="px-2 py-1 bg-light border-bottom text-muted fw-semibold d-flex justify-content-between align-items-center" style="font-size: 0.7rem;">
+                                    <div class="px-2 py-1 bg-light border-bottom fw-semibold d-flex justify-content-between align-items-center" style="font-size: 0.7rem; color: #475569;">
                                         <span><i class="bi bi-geo-alt-fill me-1 text-primary"></i>Rechercher via OpenStreetMap</span>
                                         <span v-if="osmLoading" class="spinner-border spinner-border-sm text-primary" style="width: 11px; height: 11px;"></span>
                                     </div>
@@ -680,14 +708,22 @@ onBeforeUnmount(() => {
                                             v-for="(place, idx) in osmSuggestions"
                                             :key="'ac-osm-' + idx"
                                             type="button"
-                                            class="w-100 text-start btn btn-sm btn-link text-decoration-none text-dark px-2 py-2 border-bottom d-flex align-items-start gap-2"
+                                            class="list-group-item list-group-item-action w-100 text-start px-2 py-2 d-flex align-items-start gap-2 bg-white text-dark"
+                                            style="color: #0f172a !important; background-color: #ffffff !important;"
                                             @mousedown.prevent="selectOsmPlace(place)"
                                         >
-                                            <i class="bi bi-pin-map text-primary mt-1 flex-shrink-0"></i>
-                                            <span class="small text-truncate">{{ place.label }}</span>
+                                            <i class="bi bi-pin-map-fill text-primary mt-1 flex-shrink-0"></i>
+                                            <div class="min-w-0">
+                                                <div class="small fw-semibold text-truncate" style="color: #0f172a;">
+                                                    {{ place.short_label || place.city || place.display_name }}
+                                                </div>
+                                                <div v-if="place.display_name" class="text-truncate" style="font-size: 0.7rem; color: #64748b;">
+                                                    {{ place.display_name }}
+                                                </div>
+                                            </div>
                                         </button>
                                     </template>
-                                    <div v-else-if="!osmLoading" class="px-2 py-2 text-muted small">
+                                    <div v-else-if="!osmLoading" class="px-2 py-2 small" style="color: #64748b; background-color: #ffffff;">
                                         Aucun lieu OpenStreetMap trouvé.
                                     </div>
                                 </div>

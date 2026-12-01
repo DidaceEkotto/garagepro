@@ -1,6 +1,7 @@
 <script setup>
 import DatePickerInput from '@/Components/DatePickerInput.vue';
 import PwaInstallButton from '@/Components/PwaInstallButton.vue';
+import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 
@@ -23,7 +24,7 @@ const flashSuccess = computed(() => page.props.flash?.success ?? null);
 const siteName = computed(() => page.props.app?.site?.name || 'MboaCar');
 const siteLogo = computed(() => page.props.app?.site?.logo_url || '/assets/images/logo.png');
 
-const activeTab = ref('vehicles');
+const activeTab = usePersistentTab('tab', 'vehicles', ['vehicles', 'quotes', 'orders', 'appointments', 'invoices', 'garages', 'profile']);
 
 const countryList = computed(() => {
     if (Array.isArray(props.countries) && props.countries.length > 0) {

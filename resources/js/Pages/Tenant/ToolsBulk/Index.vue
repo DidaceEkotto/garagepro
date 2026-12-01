@@ -2,6 +2,7 @@
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
+import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { nextTick, ref } from 'vue';
 
@@ -14,7 +15,7 @@ const props = defineProps({
 });
 
 const { confirm } = useConfirm();
-const activeTab = ref('tools');
+const activeTab = usePersistentTab('tab', 'tools', ['tools', 'bulk']);
 const borrowingTool = ref(null);
 const movingBulk = ref(null);
 

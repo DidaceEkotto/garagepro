@@ -1,6 +1,7 @@
 <script setup>
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
+import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 
@@ -13,7 +14,7 @@ const props = defineProps({
 });
 
 const selectedOrderId = ref(null);
-const activeTab = ref('diagnostic');
+const activeTab = usePersistentTab('tab', 'diagnostic', ['diagnostic', 'task']);
 
 const selectedOrder = computed(() =>
     (props.repairOrders?.data ?? []).find((o) => o.id === selectedOrderId.value) ?? null

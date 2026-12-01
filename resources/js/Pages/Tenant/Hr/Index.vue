@@ -4,6 +4,7 @@ import StaticModal from '@/Components/StaticModal.vue';
 import TimePickerInput from '@/Components/TimePickerInput.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
+import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { nextTick, reactive, ref } from 'vue';
 
@@ -20,7 +21,7 @@ const props = defineProps({
 
 const { confirm } = useConfirm();
 const dateModel = ref(props.selectedDate);
-const activeTab = ref('attendance');
+const activeTab = usePersistentTab('tab', 'attendance', ['attendance', 'adjustments', 'payroll']);
 const times = reactive({});
 const payingPayslip = ref(null);
 
