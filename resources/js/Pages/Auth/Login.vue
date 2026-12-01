@@ -153,8 +153,8 @@ function submit() {
                                     required
                                     autofocus
                                 />
-                                <div v-if="form.errors.email" class="invalid-feedback">{{ form.errors.email }}</div>
                             </div>
+                            <div v-if="form.errors.email" class="invalid-feedback d-block">{{ form.errors.email }}</div>
                         </div>
 
                         <div class="mb-3">
@@ -178,8 +178,8 @@ function submit() {
                                 >
                                     <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
                                 </button>
-                                <div v-if="form.errors.password" class="invalid-feedback">{{ form.errors.password }}</div>
                             </div>
+                            <div v-if="form.errors.password" class="invalid-feedback d-block">{{ form.errors.password }}</div>
                         </div>
 
                         <div class="mb-4 d-flex justify-content-between align-items-center">
