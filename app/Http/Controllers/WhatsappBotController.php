@@ -29,7 +29,7 @@ class WhatsappBotController extends Controller
             return response()->json(['ok' => false, 'error' => 'Bot WhatsApp désactivé.'], 403);
         }
 
-        $providedSecret = (string) ($request->header('X-Bot-Secret') ?? $request->input('secret', ''));
+        $providedSecret = (string) ($request->header('X-Bot-Secret') ?? $request->post('secret', ''));
         if ($providedSecret === '' || ! hash_equals((string) $tenant->whatsapp_bot_secret, $providedSecret)) {
             return response()->json(['ok' => false, 'error' => 'Secret webhook invalide.'], 403);
         }
@@ -114,14 +114,16 @@ class WhatsappBotController extends Controller
                     .($catalog !== '' ? "\nTarifs & horaires du garage :\n{$catalog}" : '')
                     .($rdvUrl ? "\nLien direct de prise de rendez-vous à inclure : {$rdvUrl}" : '');
 
-                $resp = Http::timeout(20)->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}",
-                    [
-                        'system_instruction' => ['parts' => [['text' => $system]]],
-                        'contents' => [['role' => 'user', 'parts' => [['text' => $incoming]]]],
-                        'generationConfig' => ['temperature' => 0.3, 'maxOutputTokens' => 280],
-                    ]
-                );
+                $resp = Http::timeout(20)
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post(
+                        "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
+                        [
+                            'system_instruction' => ['parts' => [['text' => $system]]],
+                            'contents' => [['role' => 'user', 'parts' => [['text' => $incoming]]]],
+                            'generationConfig' => ['temperature' => 0.3, 'maxOutputTokens' => 280],
+                        ]
+                    );
 
                 if ($resp->successful()) {
                     $reply = trim((string) ($resp->json('candidates.0.content.parts.0.text') ?? ''));

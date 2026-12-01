@@ -87,7 +87,7 @@ class ShowcaseController extends Controller
             if (count($existing) >= 12) {
                 break;
             }
-            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+            $ext = strtolower($file->extension() ?: 'jpg');
             $path = $file->storeAs("tenants/{$tenant->id}/showcase", Str::random(32).'.'.$ext, 'public');
             $existing[] = $path;
         }
@@ -140,7 +140,7 @@ class ShowcaseController extends Controller
 
         $imagePath = null;
         if ($request->hasFile('image')) {
-            $ext = strtolower($request->file('image')->getClientOriginalExtension() ?: 'jpg');
+            $ext = strtolower($request->file('image')->extension() ?: 'jpg');
             $imagePath = $request->file('image')->storeAs("tenants/{$tenant->id}/services", Str::random(32).'.'.$ext, 'public');
         }
 
@@ -183,7 +183,7 @@ class ShowcaseController extends Controller
             if ($imagePath) {
                 Storage::disk('public')->delete($imagePath);
             }
-            $ext = strtolower($request->file('image')->getClientOriginalExtension() ?: 'jpg');
+            $ext = strtolower($request->file('image')->extension() ?: 'jpg');
             $imagePath = $request->file('image')->storeAs("tenants/{$tenant->id}/services", Str::random(32).'.'.$ext, 'public');
         }
 

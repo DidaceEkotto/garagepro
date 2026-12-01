@@ -94,14 +94,16 @@ class VehicleController extends Controller
         $mime = $file->getMimeType() ?: 'image/jpeg';
 
         $model = (string) config('services.gemini.model', 'gemini-flash-lite-latest');
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
+        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
 
         $prompt = 'Tu es un lecteur OCR automobile. Extrais uniquement les champs visibles sur cette carte grise, plaque d\'immatriculation ou étiquette VIN. '
             .'Réponds STRICTEMENT en JSON valide (sans markdown) avec les clés : '
             .'{"license_plate": string|null, "brand": string|null, "model": string|null, "year": int|null, "vin": string|null, "fuel_type": "essence"|"diesel"|"hybride"|"electrique"|null, "color": string|null}.';
 
         try {
-            $resp = \Illuminate\Support\Facades\Http::timeout(25)->post($url, [
+            $resp = \Illuminate\Support\Facades\Http::timeout(25)
+                ->withHeaders(['x-goog-api-key' => $apiKey])
+                ->post($url, [
                 'contents' => [[
                     'role' => 'user',
                     'parts' => [

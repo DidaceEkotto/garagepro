@@ -100,7 +100,10 @@ class ProfileController extends Controller
             return back()->withErrors(['current_password' => 'Le mot de passe actuel est incorrect.']);
         }
 
-        $user->update(['password' => $validated['password']]);
+        $user->update([
+            'password' => $validated['password'],
+            'must_change_password' => false,
+        ]);
 
         AuditLog::record('profile.password_updated', subject: $user, actor: $user, tenantId: $tenantContext->id(), request: $request);
 

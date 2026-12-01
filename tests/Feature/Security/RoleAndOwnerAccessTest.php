@@ -165,4 +165,28 @@ class RoleAndOwnerAccessTest extends TestCase
             'password' => 'Password123!',
         ])->assertStatus(403);
     }
+
+    public function test_security_audit_remediations_symlink_removed_and_strong_temp_password_enforced(): void
+    {
+        [$tenant, $owner, $subManager, $mechanic] = $this->createGarageTeam();
+        $base = 'http://garage-perm-pro.mboacar.com';
+
+        // 1. La route publique /create-symlink n'existe plus
+        $this->get('/create-symlink')->assertStatus(404);
+
+        // 2. Le reset mot de passe génère un MDP aléatoire (jamais 00000000) + must_change_password = true
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/professionnels/{$mechanic->id}/reinitialiser-mot-de-passe")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $mechanic->refresh();
+        $this->assertTrue($mechanic->must_change_password);
+        $this->assertFalse(\Illuminate\Support\Facades\Hash::check('00000000', $mechanic->password));
+
+        // 3. Le mécanicien avec must_change_password est redirigé vers /mon-profil
+        $this->actingAs($mechanic, 'web')
+            ->get("{$base}/tableau-de-bord")
+            ->assertRedirect("{$base}/mon-profil");
+    }
 }

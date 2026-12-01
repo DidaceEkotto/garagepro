@@ -56,6 +56,16 @@ class EnsureTenantUser
             ]);
         }
 
+        if ($user->must_change_password
+            && ! $request->is('mon-profil*')
+            && ! $request->is('deconnexion')
+            && ! $request->is('api/tenant/live-badges')) {
+            return redirect()->route('tenant.profile.index')->with(
+                'warning',
+                'Par mesure de sécurité, veuillez modifier votre mot de passe temporaire avant de continuer.'
+            );
+        }
+
         app()->terminating(function () {
             app(AppointmentReminderService::class)->triggerAutomaticCheck();
             app(MaintenanceReminderService::class)->triggerAutomaticCheck();

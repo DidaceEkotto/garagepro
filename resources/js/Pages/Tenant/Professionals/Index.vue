@@ -228,8 +228,8 @@ function resetPassword(p) {
                                         >
                                             Modifier
                                         </button>
-                                        <button type="button" class="btn btn-outline-warning btn-sm me-1" title="Réinitialiser à 00000000" @click="resetPassword(p)">
-                                            MDP → 00000000
+                                        <button type="button" class="btn btn-outline-warning btn-sm me-1" title="Générer un mot de passe temporaire aléatoire" @click="resetPassword(p)">
+                                            Réinitialiser MDP
                                         </button>
                                         <button type="button" class="btn btn-outline-secondary btn-sm" @click="toggleActive(p.id)">
                                             {{ p.is_active ? 'Désactiver' : 'Activer' }}

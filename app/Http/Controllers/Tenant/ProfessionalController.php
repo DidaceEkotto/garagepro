@@ -12,6 +12,7 @@ use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -274,8 +275,11 @@ class ProfessionalController extends Controller
             return back()->with('error', 'Impossible de réinitialiser le mot de passe du propriétaire principal.');
         }
 
+        $tempPassword = Str::password(12, symbols: false);
+
         $professional->update([
-            'password' => '00000000',
+            'password' => $tempPassword,
+            'must_change_password' => true,
             'failed_login_attempts' => 0,
             'locked_until' => null,
         ]);
@@ -288,6 +292,6 @@ class ProfessionalController extends Controller
             request: $request
         );
 
-        return back()->with('success', "Le mot de passe de « {$professional->name} » a été réinitialisé à 00000000.");
+        return back()->with('success', "Mot de passe temporaire généré pour « {$professional->name} » : {$tempPassword} (changement obligatoire dès sa prochaine connexion).");
     }
 }

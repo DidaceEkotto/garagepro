@@ -45,6 +45,9 @@ class ShowcaseAndBookingTest extends TestCase
             'is_active' => true,
         ]);
 
+        app(\App\Services\TenantRoleService::class)->provisionForTenant($tenant);
+        setPermissionsTeamId($tenant->id);
+
         $owner = User::create([
             'tenant_id' => $tenant->id,
             'name' => 'Admin '.$name,
@@ -52,7 +55,9 @@ class ShowcaseAndBookingTest extends TestCase
             'password' => bcrypt('Secret123!'),
             'role' => 'gerant',
             'is_active' => true,
+            'is_owner' => true,
         ]);
+        $owner->assignRole('gerant');
 
         return [$tenant, $owner];
     }

@@ -24,6 +24,7 @@ class User extends Authenticatable
     protected $attributes = [
         'is_active' => true,
         'is_owner' => false,
+        'must_change_password' => false,
         'failed_login_attempts' => 0,
     ];
 
@@ -38,6 +39,7 @@ class User extends Authenticatable
         'password',
         'is_active',
         'is_owner',
+        'must_change_password',
         'failed_login_attempts',
         'locked_until',
         'two_factor_secret',
@@ -57,6 +59,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_active' => 'boolean',
             'is_owner' => 'boolean',
+            'must_change_password' => 'boolean',
             'failed_login_attempts' => 'integer',
             'locked_until' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
