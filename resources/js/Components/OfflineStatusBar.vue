@@ -15,7 +15,11 @@ const {
     leaseWarning,
     leaseExpired,
     clockTampered,
+    precacheTotal,
+    precacheDone,
+    isPrecaching,
     syncNow,
+    refreshOfflineCache,
     removeQueueItem,
     clearLogs,
     exportQueueBackup,
@@ -137,6 +141,35 @@ function formatDate(iso) {
                         <div v-else-if="leaseWarning" class="alert alert-warning small mb-3">
                             <i class="bi bi-clock-history me-2"></i>
                             Il vous reste <strong>{{ leaseDaysRemaining }} jour(s)</strong> en mode hors ligne. Pensez à vous connecter brièvement à Internet pour synchroniser et prolonger votre bail.
+                        </div>
+
+                        <!-- État du cache hors ligne des pages + bouton rafraîchir -->
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 px-3 rounded-3 bg-light border mb-3 small">
+                            <div class="d-flex align-items-center gap-2">
+                                <span v-if="isPrecaching" class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                <i v-else class="bi bi-hdd-network-fill text-success"></i>
+                                <span>
+                                    <template v-if="isPrecaching">
+                                        Mise en cache hors ligne en cours (<strong>{{ precacheDone }}/{{ precacheTotal }}</strong> pages)...
+                                    </template>
+                                    <template v-else-if="precacheTotal > 0">
+                                        Hors ligne prêt : <strong>{{ precacheDone }}/{{ precacheTotal }}</strong> pages du menu enregistrées
+                                    </template>
+                                    <template v-else>
+                                        Cache automatique actif à chaque page visitée
+                                    </template>
+                                </span>
+                            </div>
+                            <button
+                                v-if="isOnline"
+                                type="button"
+                                class="btn btn-outline-primary btn-sm py-0 px-2"
+                                :disabled="isPrecaching"
+                                @click="refreshOfflineCache"
+                            >
+                                <i class="bi bi-cloud-download me-1"></i>
+                                {{ isPrecaching ? 'En cours...' : 'Mettre à jour le cache' }}
+                            </button>
                         </div>
 
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">

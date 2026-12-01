@@ -189,4 +189,30 @@ class RoleAndOwnerAccessTest extends TestCase
             ->get("{$base}/tableau-de-bord")
             ->assertRedirect("{$base}/mon-profil");
     }
+
+    public function test_space_settings_garage_name_is_immutable_after_creation(): void
+    {
+        [$tenant, $owner] = $this->createGarageTeam();
+        $base = 'http://garage-perm-pro.mboacar.com';
+        $originalName = $tenant->name;
+
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/parametres-espace", [
+                'name' => 'Nom Pirate Modifie',
+                'phone' => '+237699112233',
+                'vat_rate' => 19.25,
+                'hourly_rate' => 7500,
+                'work_start_time' => '08:00',
+                'work_end_time' => '17:30',
+                'work_days' => ['mon', 'tue', 'wed', 'thu', 'fri'],
+                'late_penalty_per_hour' => 1500,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $tenant->refresh();
+        $this->assertSame($originalName, $tenant->name);
+        $this->assertSame('+237699112233', $tenant->phone);
+        $this->assertSame(7500, (int) $tenant->hourly_rate);
+    }
 }

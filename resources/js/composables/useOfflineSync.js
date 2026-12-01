@@ -34,9 +34,57 @@ const leaseNowTick = ref(Date.now());
 const deferredInstallPrompt = ref(null);
 const canInstallPwa = computed(() => Boolean(deferredInstallPrompt.value));
 
+// Suivi du pré-cache hors ligne (pages + chunks JS/CSS)
+const precacheTotal = ref(0);
+const precacheDone = ref(0);
+const isPrecaching = ref(false);
+
 let initialized = false;
 let pingIntervalId = null;
 let precachedForTenant = null;
+let lastMenuUrls = [];
+let latestInertiaVersion = null;
+let assetsPrecached = false;
+
+async function postSwMessage(message) {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    try {
+        if (navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage(message);
+            return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        reg?.active?.postMessage(message);
+    } catch {
+        // Non bloquant
+    }
+}
+
+async function precacheBuildAssets(force = false) {
+    if (assetsPrecached && !force) return;
+    if (!isOnline.value) return;
+    try {
+        const res = await fetch('/build/manifest.json', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const manifest = await res.json();
+        const assetSet = new Set();
+        Object.values(manifest || {}).forEach((entry) => {
+            if (entry?.file) assetSet.add(`/build/${entry.file}`);
+            if (Array.isArray(entry?.css)) {
+                entry.css.forEach((c) => assetSet.add(`/build/${c}`));
+            }
+        });
+        if (assetSet.size > 0) {
+            assetsPrecached = true;
+            await postSwMessage({
+                type: 'PRECACHE_ASSETS',
+                urls: Array.from(assetSet),
+            });
+        }
+    } catch {
+        // Non bloquant
+    }
+}
 
 // Routes qui nécessitent obligatoirement Internet (jamais mises en file hors ligne)
 const ONLINE_ONLY_PREFIXES = [
@@ -233,42 +281,94 @@ async function refreshBootstrapCache() {
 }
 
 /**
- * Pré-cache discrètement les pages principales du menu de l'établissement connecté
- * afin qu'elles puissent s'ouvrir même si Internet coupe avant de les visiter.
+ * Pré-cache discrètement TOUTES les pages du menu autorisées pour le rôle connecté
+ * ainsi que les chunks JS/CSS Vite afin que l'utilisateur puisse travailler hors ligne sans interruption.
  */
-async function precacheMenuPages(urls = []) {
-    if (!activeTenantId.value || !isOnline.value || !Array.isArray(urls) || urls.length === 0) {
+async function precacheMenuPages(urls = [], options = {}) {
+    const force = Boolean(options?.force);
+    const list = Array.isArray(urls) && urls.length > 0 ? urls : lastMenuUrls;
+    if (Array.isArray(urls) && urls.length > 0) {
+        lastMenuUrls = Array.from(new Set(urls));
+    }
+
+    if (!activeTenantId.value || !isOnline.value || !Array.isArray(list) || list.length === 0) {
         return;
     }
-    if (precachedForTenant === activeTenantId.value) {
+    if (!force && precachedForTenant === activeTenantId.value) {
         return;
     }
+    if (isPrecaching.value) {
+        return;
+    }
+
     precachedForTenant = activeTenantId.value;
 
-    const filtered = urls
-        .filter((u) => typeof u === 'string' && u.startsWith('/') && !isOnlineOnlyUrl(u))
-        .slice(0, 18);
+    const filtered = Array.from(
+        new Set(
+            list.filter((u) => typeof u === 'string' && u.startsWith('/') && !isOnlineOnlyUrl(u))
+        )
+    );
 
-    // Préchargement doux et séquentiel en arrière-plan pour ne pas saturer une connexion 3G/4G
+    if (filtered.length === 0) {
+        return;
+    }
+
+    const delayMs = force ? 100 : 1200;
+
     setTimeout(async () => {
-        for (const path of filtered) {
-            if (!isOnline.value) break;
-            try {
-                await fetch(path, {
-                    method: 'GET',
-                    headers: {
+        if (!isOnline.value) return;
+        isPrecaching.value = true;
+        precacheTotal.value = filtered.length;
+        precacheDone.value = 0;
+
+        // 1. Pré-cacher tous les chunks JS/CSS du manifeste Vite en arrière-plan
+        precacheBuildAssets(force);
+
+        // 2. Pré-cacher chaque page Inertia du menu avec le bon X-Inertia-Version
+        try {
+            for (const path of filtered) {
+                if (!isOnline.value) break;
+                try {
+                    const headers = {
                         'X-Inertia': 'true',
                         'X-Requested-With': 'XMLHttpRequest',
-                        Accept: 'text/html, application/xhtml+xml',
-                    },
-                    credentials: 'same-origin',
-                });
-            } catch {
-                // Non bloquant
+                        Accept: 'application/json',
+                    };
+                    if (latestInertiaVersion) {
+                        headers['X-Inertia-Version'] = latestInertiaVersion;
+                    }
+                    const res = await fetch(path, {
+                        method: 'GET',
+                        headers,
+                        credentials: 'same-origin',
+                    });
+                    if (res.ok && res.headers.get('X-Inertia') === 'true') {
+                        precacheDone.value += 1;
+                    }
+                } catch {
+                    // Non bloquant
+                }
+                await new Promise((r) => setTimeout(r, force ? 100 : 200));
             }
-            await new Promise((r) => setTimeout(r, 250));
+        } finally {
+            isPrecaching.value = false;
+            if (force && precacheDone.value > 0) {
+                showNotice(
+                    `Cache hors ligne mis à jour (${precacheDone.value}/${precacheTotal.value} pages prêtes).`,
+                    'success'
+                );
+            }
         }
-    }, 2500);
+    }, delayMs);
+}
+
+async function refreshOfflineCache() {
+    if (!isOnline.value) {
+        showNotice('Reconnectez-vous à Internet pour actualiser le cache hors ligne.', 'warning');
+        return;
+    }
+    await refreshBootstrapCache();
+    await precacheMenuPages(lastMenuUrls, { force: true });
 }
 
 function resolveTempIdsInPayload(payload, tempIdMap) {
@@ -824,17 +924,94 @@ function initOfflineSync(tenantId) {
     }
     initialized = true;
 
+    // Capturer immédiatement la page initiale (chargement HTML) pour qu'elle soit déjà dans INERTIA_CACHE
+    try {
+        const rawInitial = document.getElementById('app')?.dataset?.page;
+        if (rawInitial) {
+            const initialPage = JSON.parse(rawInitial);
+            if (initialPage?.version) {
+                latestInertiaVersion = initialPage.version;
+            }
+            const initialUrl = initialPage?.url || `${window.location.pathname}${window.location.search || ''}`;
+            if (initialPage && !isOnlineOnlyUrl(initialUrl)) {
+                postSwMessage({
+                    type: 'CACHE_INERTIA_PAGE',
+                    url: initialUrl,
+                    page: initialPage,
+                });
+            }
+        }
+    } catch {
+        // Non bloquant
+    }
+
+    // Cache automatiquement CHAQUE page visitée (y compris la page d'atterrissage initiale) dans le SW
+    router.on('navigate', (event) => {
+        const page = event?.detail?.page;
+        if (!page) return;
+        if (page.version) {
+            latestInertiaVersion = page.version;
+        }
+        const pageUrl = page.url || `${window.location.pathname}${window.location.search || ''}`;
+        if (!isOnlineOnlyUrl(pageUrl)) {
+            postSwMessage({
+                type: 'CACHE_INERTIA_PAGE',
+                url: pageUrl,
+                page,
+            });
+        }
+    });
+
+    // Empêcher définitivement la modale technique Inertia ("All Inertia requests must receive a valid Inertia response... {"offline":true}")
+    router.on('invalid', (event) => {
+        const res = event?.detail?.response;
+        const headerOffline = res?.headers?.['x-mboacar-offline'] === '1';
+        const bodyOffline = res?.data && typeof res.data === 'object' && res.data.offline === true;
+        if (!navigator.onLine || !isOnline.value || res?.status === 503 || headerOffline || bodyOffline) {
+            event.preventDefault();
+            isOnline.value = false;
+            showNotice(
+                "Cette page n'a pas encore été mise en cache hors ligne. Vous restez sur votre écran actuel.",
+                'warning'
+            );
+        }
+    });
+
+    router.on('exception', (event) => {
+        if (!navigator.onLine || !isOnline.value) {
+            event.preventDefault();
+            isOnline.value = false;
+            showNotice(
+                'Connexion Internet interrompue. Vos données restent en sécurité en mode hors ligne.',
+                'warning'
+            );
+        }
+    });
+
     // Intercepteur universel Inertia : capture TOUTES les écritures hors ligne (sauf IA Auto & paiements)
     router.on('before', (event) => {
         const visit = event.detail.visit;
         const method = String(visit.method || 'get').toLowerCase();
-        if (method === 'get' || isOnline.value || !activeTenantId.value) {
-            return;
-        }
-
         const targetUrl = visit.url?.pathname
             ? `${visit.url.pathname}${visit.url.search || ''}`
             : String(visit.url || '');
+
+        // Bloquer proprement les navigations GET vers des modules strictement en ligne quand Internet est coupé
+        if (method === 'get') {
+            if (!isOnline.value && isOnlineOnlyUrl(targetUrl)) {
+                event.preventDefault();
+                showNotice(
+                    'Ce module (Assistant IA / Paiement / Abonnement) nécessite une connexion Internet.',
+                    'warning'
+                );
+                return false;
+            }
+            return;
+        }
+
+        if (isOnline.value || !activeTenantId.value) {
+            return;
+        }
 
         if (targetUrl.startsWith('/assistant-ia')) {
             event.preventDefault();
@@ -931,8 +1108,12 @@ export function useOfflineSync() {
         leaseWarning,
         leaseExpired,
         clockTampered,
+        precacheTotal,
+        precacheDone,
+        isPrecaching,
         initOfflineSync,
         precacheMenuPages,
+        refreshOfflineCache,
         enqueueOperation,
         syncNow,
         removeQueueItem,

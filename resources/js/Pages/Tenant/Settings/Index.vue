@@ -114,7 +114,21 @@ function saveSettings() {
                             <div class="row g-3 mb-3">
                                 <div class="col-md-6">
                                     <label class="form-label small">Nom du garage</label>
-                                    <input v-model="form.name" type="text" class="form-control" required />
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light text-muted" title="Verrouillé après création">
+                                            <i class="bi bi-lock-fill"></i>
+                                        </span>
+                                        <input
+                                            :value="space?.name || form.name"
+                                            type="text"
+                                            class="form-control bg-light text-muted"
+                                            readonly
+                                            disabled
+                                        />
+                                    </div>
+                                    <div class="form-text small text-muted">
+                                        Le nom du garage est définitif et ne peut plus être modifié après création.
+                                    </div>
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label small">Téléphone</label>

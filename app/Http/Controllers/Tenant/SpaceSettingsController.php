@@ -65,7 +65,6 @@ class SpaceSettingsController extends Controller
         }
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'min:2', 'max:150'],
             'phone' => ['nullable', 'string', 'max:50'],
             'address' => ['nullable', 'string', 'max:255'],
             'city' => ['nullable', 'string', 'max:120'],
@@ -111,7 +110,6 @@ class SpaceSettingsController extends Controller
         }
 
         $tenant->update([
-            'name' => $validated['name'],
             'phone' => $validated['phone'] ?? null,
             'address' => $validated['address'] ?? null,
             'city' => $validated['city'] ?? null,
