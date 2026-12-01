@@ -208,10 +208,70 @@ onUnmounted(() => {
                             </a>
                         </template>
                         <template v-else-if="isDemoSession">
-                            <a href="/demo/quitter?to=login" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold shadow-sm text-nowrap">{{ t('nav.login') }}</a>
+                            <div class="dropdown">
+                                <button
+                                    type="button"
+                                    class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold shadow-sm text-nowrap dropdown-toggle"
+                                    data-bs-toggle="dropdown"
+                                    aria-expanded="false"
+                                >
+                                    {{ t('nav.login') }}
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-2" style="min-width: 240px;">
+                                    <li>
+                                        <Link href="/mon-espace-client" class="dropdown-item py-2 d-flex align-items-start gap-2">
+                                            <i class="bi bi-car-front-fill text-success mt-1"></i>
+                                            <div>
+                                                <div class="fw-semibold small text-dark">Espace Client</div>
+                                                <div class="text-muted" style="font-size: 0.72rem;">Suivre mon véhicule, visites &amp; sinistres</div>
+                                            </div>
+                                        </Link>
+                                    </li>
+                                    <li><hr class="dropdown-divider my-1" /></li>
+                                    <li>
+                                        <a href="/demo/quitter?to=login" class="dropdown-item py-2 d-flex align-items-start gap-2">
+                                            <i class="bi bi-building-gear text-primary mt-1"></i>
+                                            <div>
+                                                <div class="fw-semibold small text-dark">Espace Pro</div>
+                                                <div class="text-muted" style="font-size: 0.72rem;">Garage, Centre Technique, Assurance</div>
+                                            </div>
+                                        </a>
+                                    </li>
+                                </ul>
+                            </div>
                         </template>
                         <template v-else>
-                            <Link href="/connexion" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold shadow-sm text-nowrap">{{ t('nav.login') }}</Link>
+                            <div class="dropdown">
+                                <button
+                                    type="button"
+                                    class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold shadow-sm text-nowrap dropdown-toggle"
+                                    data-bs-toggle="dropdown"
+                                    aria-expanded="false"
+                                >
+                                    {{ t('nav.login') }}
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-2" style="min-width: 240px;">
+                                    <li>
+                                        <Link href="/mon-espace-client" class="dropdown-item py-2 d-flex align-items-start gap-2">
+                                            <i class="bi bi-car-front-fill text-success mt-1"></i>
+                                            <div>
+                                                <div class="fw-semibold small text-dark">Espace Client</div>
+                                                <div class="text-muted" style="font-size: 0.72rem;">Suivre mon véhicule, visites &amp; sinistres</div>
+                                            </div>
+                                        </Link>
+                                    </li>
+                                    <li><hr class="dropdown-divider my-1" /></li>
+                                    <li>
+                                        <Link href="/connexion" class="dropdown-item py-2 d-flex align-items-start gap-2">
+                                            <i class="bi bi-building-gear text-primary mt-1"></i>
+                                            <div>
+                                                <div class="fw-semibold small text-dark">Espace Pro</div>
+                                                <div class="text-muted" style="font-size: 0.72rem;">Garage, Centre Technique, Assurance</div>
+                                            </div>
+                                        </Link>
+                                    </li>
+                                </ul>
+                            </div>
                         </template>
                     </div>
                 </div>

@@ -113,12 +113,44 @@ function fmt(n) {
                         >
                             <i class="bi bi-speedometer2"></i><span>Dashboard</span>
                         </a>
-                        <a
-                            v-else-if="page.props.auth?.isDemo"
-                            href="/demo/quitter?to=login"
-                            class="btn btn-outline-light btn-sm rounded-pill px-3"
-                        >{{ t('mp.login') }}</a>
-                        <Link v-else href="/connexion" class="btn btn-outline-light btn-sm rounded-pill px-3">{{ t('mp.login') }}</Link>
+                        <div v-else class="dropdown">
+                            <button
+                                type="button"
+                                class="btn btn-outline-light btn-sm rounded-pill px-3 dropdown-toggle"
+                                data-bs-toggle="dropdown"
+                                aria-expanded="false"
+                            >
+                                {{ t('mp.login') }}
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-2" style="min-width: 240px;">
+                                <li>
+                                    <Link href="/mon-espace-client" class="dropdown-item py-2 d-flex align-items-start gap-2">
+                                        <i class="bi bi-car-front-fill text-success mt-1"></i>
+                                        <div>
+                                            <div class="fw-semibold small text-dark">Espace Client</div>
+                                            <div class="text-muted" style="font-size: 0.72rem;">Suivre mon véhicule, visites &amp; sinistres</div>
+                                        </div>
+                                    </Link>
+                                </li>
+                                <li><hr class="dropdown-divider my-1" /></li>
+                                <li>
+                                    <a v-if="page.props.auth?.isDemo" href="/demo/quitter?to=login" class="dropdown-item py-2 d-flex align-items-start gap-2">
+                                        <i class="bi bi-building-gear text-primary mt-1"></i>
+                                        <div>
+                                            <div class="fw-semibold small text-dark">Espace Pro</div>
+                                            <div class="text-muted" style="font-size: 0.72rem;">Garage, Centre Technique, Assurance</div>
+                                        </div>
+                                    </a>
+                                    <Link v-else href="/connexion" class="dropdown-item py-2 d-flex align-items-start gap-2">
+                                        <i class="bi bi-building-gear text-primary mt-1"></i>
+                                        <div>
+                                            <div class="fw-semibold small text-dark">Espace Pro</div>
+                                            <div class="text-muted" style="font-size: 0.72rem;">Garage, Centre Technique, Assurance</div>
+                                        </div>
+                                    </Link>
+                                </li>
+                            </ul>
+                        </div>
 
                         <!-- Icône Panier (après le bouton Connexion) -> ouvre le menu latéral -->
                         <button

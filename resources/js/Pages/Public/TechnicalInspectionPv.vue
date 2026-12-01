@@ -1,5 +1,5 @@
 <script setup>
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
@@ -76,7 +76,10 @@ onBeforeUnmount(() => {
                     <span class="rounded-circle bg-success d-inline-block" style="width: 8px; height: 8px;"></span>
                     Suivi en direct · {{ lastSyncTime }}
                 </span>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
+                    <Link href="/mon-espace-client" class="btn btn-outline-success btn-sm">
+                        <i class="bi bi-person-circle me-1"></i>Mon Espace Client
+                    </Link>
                     <a v-if="pdfUrl" :href="pdfUrl" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm">
                         <i class="bi bi-file-earmark-pdf me-1"></i>Télécharger PDF
                     </a>

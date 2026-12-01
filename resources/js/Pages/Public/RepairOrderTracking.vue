@@ -79,11 +79,14 @@ function fmt(n) {
                 <Link href="/" class="text-decoration-none d-inline-flex align-items-center gap-2">
                     <img src="/assets/images/logo.png" alt="MboaCar" class="bg-white rounded-3 px-2 py-1 shadow-sm" style="height: 36px; width: auto; object-fit: contain;" />
                 </Link>
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
                     <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 d-inline-flex align-items-center gap-2">
                         <span class="rounded-circle bg-success d-inline-block" style="width: 8px; height: 8px;"></span>
                         En direct · {{ lastSyncTime }}
                     </span>
+                    <Link href="/mon-espace-client" class="btn btn-outline-dark btn-sm">
+                        <i class="bi bi-person-circle me-1"></i>Mon Espace Client
+                    </Link>
                     <a v-if="garage?.phone" :href="`tel:${garage.phone}`" class="btn btn-outline-primary btn-sm">
                         <i class="bi bi-telephone me-1"></i>Appeler {{ garage.name }}
                     </a>
