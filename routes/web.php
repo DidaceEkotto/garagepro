@@ -188,9 +188,18 @@ Route::post('/sos-depannage', [PublicSosController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('public.sos.store');
 Route::get('/sos-depannage/{token}', [PublicSosController::class, 'track'])->name('public.sos.track');
+Route::get('/sos-depannage/{token}/photo/{index}', [PublicSosController::class, 'photo'])
+    ->whereNumber('index')
+    ->name('public.sos.photo');
 Route::post('/sos-depannage/{token}/offres/{offer}/accepter', [PublicSosController::class, 'acceptOffer'])
     ->middleware('throttle:15,1')
     ->name('public.sos.accept_offer');
+Route::post('/sos-depannage/{token}/annuler', [PublicSosController::class, 'cancel'])
+    ->middleware('throttle:15,1')
+    ->name('public.sos.cancel');
+Route::post('/sos-depannage/{token}/avis', [PublicSosController::class, 'submitReview'])
+    ->middleware('throttle:10,1')
+    ->name('public.sos.review');
 
 // Vitrine publique d'un établissement + Prise de rendez-vous instantanée
 Route::get('/garage/{slug}', [PublicGarageController::class, 'show'])->name('public.garage.show');
@@ -331,6 +340,8 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::get('/depannage-sos/feed', [RoadsideSosController::class, 'feed'])->name('tenant.sos.feed');
         Route::post('/depannage-sos/{sosRequest}/offre', [RoadsideSosController::class, 'sendOffer'])->name('tenant.sos.offer');
         Route::patch('/depannage-sos/{sosRequest}/statut', [RoadsideSosController::class, 'updateMissionStatus'])->name('tenant.sos.status');
+        Route::post('/depannage-sos/{sosRequest}/position', [RoadsideSosController::class, 'updateResponderLocation'])->name('tenant.sos.location');
+        Route::post('/depannage-sos/{sosRequest}/convertir-or', [RoadsideSosController::class, 'convertToRepairOrder'])->name('tenant.sos.convert_ro');
     });
 
     // Badges de notification temps réel de la sidebar (polling silencieux 10s)

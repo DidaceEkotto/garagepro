@@ -1,7 +1,7 @@
 <script setup>
 import LandingFooter from '@/Components/LandingFooter.vue';
 import OsmRouteMap from '@/Components/OsmRouteMap.vue';
-import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const props = defineProps({
@@ -13,10 +13,36 @@ const siteLogoUrl = computed(() => page.props.app?.site?.logo_url || '/assets/im
 const appName = computed(() => page.props.app?.name || 'MboaCar');
 
 const acceptingId = ref(null);
+const cancelling = ref(false);
 const refreshing = ref(false);
 const copiedLink = ref(false);
 const selectedRouteOfferId = ref(null);
 let pollInterval = null;
+
+const reviewForm = useForm({
+    rating: 5,
+    comment: '',
+});
+
+const canCancel = computed(() => ['open', 'accepted', 'on_the_way'].includes(props.sos?.status));
+
+function cancelSos() {
+    if (!canCancel.value || cancelling.value) return;
+    if (!window.confirm('Voulez-vous vraiment annuler votre demande de dépannage SOS ?')) return;
+    cancelling.value = true;
+    router.post(`/sos-depannage/${props.sos.token}/annuler`, {}, {
+        preserveScroll: true,
+        onFinish: () => {
+            cancelling.value = false;
+        },
+    });
+}
+
+function submitReview() {
+    reviewForm.post(`/sos-depannage/${props.sos.token}/avis`, {
+        preserveScroll: true,
+    });
+}
 
 const breakdownMeta = computed(() => {
     const map = {
@@ -43,11 +69,22 @@ const statusMeta = computed(() => {
 });
 
 const activeRouteOrigin = computed(() => {
+    if (props.sos?.responder_latitude && props.sos?.responder_longitude) {
+        const name = props.sos?.accepted_tenant?.name || 'Dépanneur';
+        const ts = props.sos?.responder_location_updated_at ? ` · GPS ${props.sos.responder_location_updated_at}` : ' · En direct';
+        return {
+            lat: Number(props.sos.responder_latitude),
+            lon: Number(props.sos.responder_longitude),
+            label: `${name}${ts}`,
+            isLive: true,
+        };
+    }
     if (props.sos?.accepted_tenant?.latitude && props.sos?.accepted_tenant?.longitude) {
         return {
             lat: Number(props.sos.accepted_tenant.latitude),
             lon: Number(props.sos.accepted_tenant.longitude),
             label: props.sos.accepted_tenant.name,
+            isLive: false,
         };
     }
     const offers = props.sos?.offers || [];
@@ -60,6 +97,7 @@ const activeRouteOrigin = computed(() => {
             lat: Number(chosen.garage_lat),
             lon: Number(chosen.garage_lon),
             label: chosen.garage_name,
+            isLive: false,
         };
     }
     return null;
@@ -129,7 +167,7 @@ onMounted(() => {
             if (document.visibilityState === 'visible') {
                 router.reload({ only: ['sos'], preserveScroll: true });
             }
-        }, 15000);
+        }, 10000);
     }
 });
 
@@ -281,7 +319,70 @@ onBeforeUnmount(() => {
                                 >
                                     <i class="bi bi-whatsapp me-1"></i>WhatsApp
                                 </a>
+                                <button
+                                    v-if="canCancel"
+                                    type="button"
+                                    class="btn btn-outline-danger rounded-pill px-3 fw-semibold ms-auto"
+                                    :disabled="cancelling"
+                                    @click="cancelSos"
+                                >
+                                    <i class="bi bi-x-circle me-1"></i>Annuler mon SOS
+                                </button>
                             </div>
+                            <div v-if="sos.responder_latitude && sos.responder_longitude" class="alert alert-info border-0 small py-2 px-3 mt-3 mb-0">
+                                <i class="bi bi-broadcast text-primary me-1"></i>
+                                <strong>Position GPS du dépanneur en direct</strong> (mise à jour à {{ sos.responder_location_updated_at }}) — suivez son arrivée sur la carte.
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Avis client après intervention terminée -->
+                    <div v-if="sos.status === 'resolved' && sos.accepted_tenant" class="card border-0 shadow-sm rounded-4 mb-4">
+                        <div class="card-body p-4">
+                            <template v-if="sos.reviewed_at">
+                                <div class="d-flex align-items-center gap-2 mb-1">
+                                    <span class="badge bg-success-subtle text-success rounded-pill px-3 py-1">
+                                        <i class="bi bi-check-circle-fill me-1"></i>Avis enregistré
+                                    </span>
+                                    <span class="text-warning fw-bold">
+                                        <i v-for="n in 5" :key="n" class="bi" :class="n <= (sos.driver_rating || 0) ? 'bi-star-fill' : 'bi-star'"></i>
+                                    </span>
+                                </div>
+                                <p v-if="sos.driver_review_comment" class="small text-muted mb-0 mt-2">« {{ sos.driver_review_comment }} »</p>
+                            </template>
+                            <template v-else>
+                                <h2 class="h6 fw-bold mb-1">
+                                    <i class="bi bi-star-fill text-warning me-2"></i>Notez l'intervention de {{ sos.accepted_tenant.name }}
+                                </h2>
+                                <p class="small text-muted mb-3">Votre avis aide les autres automobilistes à choisir un dépanneur fiable.</p>
+                                <form @submit.prevent="submitReview">
+                                    <div class="d-flex align-items-center gap-2 mb-3">
+                                        <button
+                                            v-for="star in 5"
+                                            :key="star"
+                                            type="button"
+                                            class="btn btn-sm rounded-circle"
+                                            :class="star <= reviewForm.rating ? 'btn-warning text-dark' : 'btn-outline-secondary'"
+                                            style="width: 36px; height: 36px;"
+                                            @click="reviewForm.rating = star"
+                                        >
+                                            <i class="bi bi-star-fill"></i>
+                                        </button>
+                                        <span class="small fw-semibold text-dark ms-1">{{ reviewForm.rating }}/5</span>
+                                    </div>
+                                    <div class="mb-3">
+                                        <textarea
+                                            v-model="reviewForm.comment"
+                                            rows="2"
+                                            class="form-control form-control-sm"
+                                            placeholder="Rapidité, accueil, qualité du dépannage (optionnel)..."
+                                        ></textarea>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold" :disabled="reviewForm.processing">
+                                        <i class="bi bi-send me-1"></i>Publier mon avis
+                                    </button>
+                                </form>
+                            </template>
                         </div>
                     </div>
 
@@ -297,9 +398,20 @@ onBeforeUnmount(() => {
                                     Actualisation automatique toutes les 15 secondes
                                 </div>
                             </div>
-                            <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" :disabled="refreshing" @click="manualRefresh">
-                                <i class="bi bi-arrow-clockwise me-1" :class="{ 'sos-spin': refreshing }"></i>Rafraîchir
-                            </button>
+                            <div class="d-flex align-items-center gap-2">
+                                <button
+                                    v-if="canCancel && !sos.accepted_tenant"
+                                    type="button"
+                                    class="btn btn-outline-danger btn-sm rounded-pill px-3"
+                                    :disabled="cancelling"
+                                    @click="cancelSos"
+                                >
+                                    <i class="bi bi-x-circle me-1"></i>Annuler
+                                </button>
+                                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" :disabled="refreshing" @click="manualRefresh">
+                                    <i class="bi bi-arrow-clockwise me-1" :class="{ 'sos-spin': refreshing }"></i>Rafraîchir
+                                </button>
+                            </div>
                         </div>
 
                         <div class="card-body p-3 p-md-4">
@@ -330,6 +442,9 @@ onBeforeUnmount(() => {
                                             <div>
                                                 <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                                                     <h3 class="h6 fw-bold mb-0">{{ o.garage_name }}</h3>
+                                                    <span v-if="o.garage_rating" class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill">
+                                                        <i class="bi bi-star-fill text-warning me-1"></i>{{ o.garage_rating }} ({{ o.garage_reviews_count }})
+                                                    </span>
                                                     <span v-if="o.distance_km !== null" class="badge bg-light text-dark border rounded-pill">
                                                         <i class="bi bi-geo-alt-fill text-primary me-1"></i>{{ o.distance_km }} km
                                                     </span>

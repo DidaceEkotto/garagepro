@@ -28,6 +28,9 @@ class RoadsideSosRequest extends Model
         'description',
         'latitude',
         'longitude',
+        'responder_latitude',
+        'responder_longitude',
+        'responder_location_updated_at',
         'location_label',
         'photo_path',
         'photos',
@@ -37,6 +40,11 @@ class RoadsideSosRequest extends Model
         'accepted_eta_minutes',
         'accepted_at',
         'resolved_at',
+        'driver_rating',
+        'driver_review_comment',
+        'reviewed_at',
+        'cancelled_at',
+        'repair_order_id',
     ];
 
     protected function casts(): array
@@ -44,12 +52,40 @@ class RoadsideSosRequest extends Model
         return [
             'latitude' => 'float',
             'longitude' => 'float',
+            'responder_latitude' => 'float',
+            'responder_longitude' => 'float',
+            'responder_location_updated_at' => 'datetime',
             'photos' => 'array',
             'accepted_price' => 'integer',
             'accepted_eta_minutes' => 'integer',
             'accepted_at' => 'datetime',
             'resolved_at' => 'datetime',
+            'driver_rating' => 'integer',
+            'reviewed_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+            'repair_order_id' => 'integer',
         ];
+    }
+
+    /**
+     * URLs publiques des photos de la panne (sans dépendre du symlink storage:link).
+     *
+     * @return array<int, string>
+     */
+    public function photoUrls(): array
+    {
+        $paths = is_array($this->photos) && ! empty($this->photos)
+            ? $this->photos
+            : ($this->photo_path ? [$this->photo_path] : []);
+
+        return collect($paths)
+            ->filter(fn ($p) => is_string($p) && trim($p) !== '')
+            ->values()
+            ->map(fn (string $p, int $idx) => route('public.sos.photo', [
+                'token' => $this->token,
+                'index' => $idx,
+            ], false))
+            ->all();
     }
 
     public function offers(): HasMany

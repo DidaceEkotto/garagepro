@@ -400,4 +400,87 @@ class RoleAndOwnerAccessTest extends TestCase
             ->assertSee($claim->claim_number)
             ->assertSee('POL-TEST-01');
     }
+
+    public function test_sos_depannage_live_gps_review_cancel_and_convert_to_repair_order(): void
+    {
+        [$tenant, $owner] = $this->createGarageTeam();
+        $base = 'http://garage-perm-pro.mboacar.com';
+
+        $sos = \App\Models\RoadsideSosRequest::create([
+            'token' => \Illuminate\Support\Str::random(40),
+            'driver_name' => 'Paul Conducteur',
+            'driver_phone' => '+237690123456',
+            'vehicle_brand' => 'Peugeot',
+            'vehicle_model' => '308',
+            'vehicle_plate' => 'CE-456-BB',
+            'vehicle_info' => 'Peugeot 308 (CE-456-BB)',
+            'breakdown_type' => 'remorquage',
+            'description' => 'Courroie cassée sur le pont',
+            'latitude' => 4.0511,
+            'longitude' => 9.7679,
+            'location_label' => 'Pont du Wouri, Douala',
+            'status' => \App\Models\RoadsideSosRequest::STATUS_ACCEPTED,
+            'accepted_tenant_id' => $tenant->id,
+            'accepted_price' => 25000,
+            'accepted_eta_minutes' => 20,
+            'accepted_at' => now(),
+        ]);
+
+        // 1. Partage GPS en direct par le dépanneur
+        $this->actingAs($owner, 'web')
+            ->postJson("{$base}/depannage-sos/{$sos->id}/position", [
+                'latitude' => 4.0605,
+                'longitude' => 9.7402,
+            ])
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+
+        $sos->refresh();
+        $this->assertEquals(4.0605, round((float) $sos->responder_latitude, 4));
+        $this->assertNotNull($sos->responder_location_updated_at);
+
+        // 2. Conversion en 1 clic en Client + Véhicule + Ordre de Réparation
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/depannage-sos/{$sos->id}/convertir-or")
+            ->assertRedirect("{$base}/ordres-reparation");
+
+        $sos->refresh();
+        $this->assertNotNull($sos->repair_order_id);
+        $this->assertDatabaseHas('repair_orders', [
+            'id' => $sos->repair_order_id,
+            'tenant_id' => $tenant->id,
+        ]);
+
+        // 3. Clôture + avis 5 étoiles publié sur le garage
+        $sos->update(['status' => \App\Models\RoadsideSosRequest::STATUS_RESOLVED, 'resolved_at' => now()]);
+        $this->post("/sos-depannage/{$sos->token}/avis", [
+            'rating' => 5,
+            'comment' => 'Arrivé en 15 minutes, super service !',
+        ])->assertRedirect();
+
+        $sos->refresh();
+        $this->assertSame(5, $sos->driver_rating);
+        $this->assertNotNull($sos->reviewed_at);
+        $this->assertDatabaseHas('client_reviews', [
+            'tenant_id' => $tenant->id,
+            'rating' => 5,
+            'published_publicly' => true,
+        ]);
+
+        // 4. Annulation d'un SOS ouvert par le conducteur
+        $openSos = \App\Models\RoadsideSosRequest::create([
+            'token' => \Illuminate\Support\Str::random(40),
+            'driver_name' => 'Marie Test',
+            'driver_phone' => '+237691000111',
+            'breakdown_type' => 'batterie',
+            'latitude' => 3.848,
+            'longitude' => 11.502,
+            'status' => \App\Models\RoadsideSosRequest::STATUS_OPEN,
+        ]);
+
+        $this->post("/sos-depannage/{$openSos->token}/annuler")->assertRedirect();
+        $openSos->refresh();
+        $this->assertSame(\App\Models\RoadsideSosRequest::STATUS_CANCELLED, $openSos->status);
+        $this->assertNotNull($openSos->cancelled_at);
+    }
 }

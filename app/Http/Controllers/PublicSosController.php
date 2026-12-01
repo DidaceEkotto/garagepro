@@ -174,11 +174,11 @@ class PublicSosController extends Controller
 
         $storedPhotos = [];
         if ($request->hasFile('photo')) {
-            $ext = strtolower($request->file('photo')->getClientOriginalExtension() ?: 'jpg');
+            $ext = strtolower($request->file('photo')->extension() ?: 'jpg');
             $storedPhotos[] = $request->file('photo')->storeAs('sos-photos', Str::random(32).'.'.$ext, 'public');
         }
         foreach ($request->file('photos', []) as $file) {
-            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+            $ext = strtolower($file->extension() ?: 'jpg');
             $storedPhotos[] = $file->storeAs('sos-photos', Str::random(32).'.'.$ext, 'public');
         }
 
@@ -214,36 +214,68 @@ class PublicSosController extends Controller
             'status' => RoadsideSosRequest::STATUS_OPEN,
         ]);
 
-        // Diffusion WhatsApp aux 5 garages SOS les plus proches
+        // Diffusion WhatsApp aux 5 garages SOS les PLUS PROCHES (triés par distance croissante)
         $candidates = Tenant::whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
             ->where('type', Tenant::TYPE_GARAGE)
             ->where('sos_enabled', true)
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
             ->whereNotNull('phone')
-            ->get(['id', 'name', 'phone', 'latitude', 'longitude', 'sos_radius_km']);
+            ->get(['id', 'name', 'phone', 'latitude', 'longitude', 'sos_radius_km'])
+            ->map(function (Tenant $garage) use ($sos) {
+                $dist = RoadsideSosRequest::haversineKm($sos->latitude, $sos->longitude, (float) $garage->latitude, (float) $garage->longitude);
 
-        $notified = 0;
-        foreach ($candidates as $garage) {
-            $dist = RoadsideSosRequest::haversineKm($sos->latitude, $sos->longitude, (float) $garage->latitude, (float) $garage->longitude);
-            if ($dist <= max(5, (int) ($garage->sos_radius_km ?: 35)) && $notified < 5) {
-                try {
-                    $mapUrl = "https://www.openstreetmap.org/?mlat={$sos->latitude}&mlon={$sos->longitude}#map=16/{$sos->latitude}/{$sos->longitude}";
-                    $msg = "🚨 *ALERTE SOS DÉPANNAGE ({$dist} km)*\n"
-                        ."Panne : *{$sos->breakdown_type}* | Véhicule : ".($sos->vehicle_info ?: 'Non précisé')."\n"
-                        ."Conducteur : {$sos->driver_name} ({$sos->driver_phone})\n"
-                        ."Position GPS : {$mapUrl}\n\n"
-                        ."Connectez-vous sur MboaCar → SOS Dépannage pour envoyer votre tarif et délai d'arrivée !";
-                    $greenApi->sendMessage($garage->phone, $msg);
-                    $notified++;
-                } catch (\Throwable $e) {
-                    Log::warning('SOS WhatsApp dispatch failed', ['tenant_id' => $garage->id, 'error' => $e->getMessage()]);
-                }
+                return ['garage' => $garage, 'distance_km' => $dist];
+            })
+            ->filter(fn (array $row) => $row['distance_km'] <= max(5, (int) ($row['garage']->sos_radius_km ?: 35)))
+            ->sortBy('distance_km')
+            ->take(5)
+            ->values();
+
+        foreach ($candidates as $row) {
+            $garage = $row['garage'];
+            $dist = $row['distance_km'];
+            try {
+                $mapUrl = "https://www.openstreetmap.org/?mlat={$sos->latitude}&mlon={$sos->longitude}#map=16/{$sos->latitude}/{$sos->longitude}";
+                $msg = "🚨 *ALERTE SOS DÉPANNAGE ({$dist} km)*\n"
+                    ."Panne : *{$sos->breakdown_type}* | Véhicule : ".($sos->vehicle_info ?: 'Non précisé')."\n"
+                    ."Conducteur : {$sos->driver_name} ({$sos->driver_phone})\n"
+                    ."Position GPS : {$mapUrl}\n\n"
+                    ."Connectez-vous sur MboaCar → SOS Dépannage pour envoyer votre tarif et délai d'arrivée !";
+                $greenApi->sendMessage($garage->phone, $msg);
+            } catch (\Throwable $e) {
+                Log::warning('SOS WhatsApp dispatch failed', ['tenant_id' => $garage->id, 'error' => $e->getMessage()]);
             }
         }
 
+        // Envoyer également le lien de suivi au conducteur par WhatsApp afin qu'il ne le perde jamais
+        try {
+            $trackUrl = route('public.sos.track', ['token' => $sos->token]);
+            $greenApi->sendMessage(
+                $sos->driver_phone,
+                "🚨 *MboaCar SOS Dépannage*\nVotre alerte ({$sos->breakdown_type}) a bien été transmise aux garages partenaires les plus proches.\nConservez votre lien de suivi en direct (offres & position du dépanneur) : {$trackUrl}"
+            );
+        } catch (\Throwable $e) {
+            Log::warning('SOS driver WhatsApp confirmation failed', ['error' => $e->getMessage()]);
+        }
+
         return redirect()->route('public.sos.track', ['token' => $sos->token])
-            ->with('success', 'Votre alerte SOS a été transmise aux garages partenaires à proximité !');
+            ->with('success', 'Votre alerte SOS a été transmise aux garages partenaires les plus proches !');
+    }
+
+    public function photo(string $token, int $index)
+    {
+        $sos = RoadsideSosRequest::where('token', $token)->firstOrFail();
+        $paths = is_array($sos->photos) && ! empty($sos->photos)
+            ? $sos->photos
+            : ($sos->photo_path ? [$sos->photo_path] : []);
+
+        $path = $paths[$index] ?? null;
+        if (! is_string($path) || $path === '' || ! \Illuminate\Support\Facades\Storage::disk('public')->exists($path)) {
+            abort(404);
+        }
+
+        return response()->file(\Illuminate\Support\Facades\Storage::disk('public')->path($path));
     }
 
     public function track(string $token): Response
@@ -252,6 +284,18 @@ class PublicSosController extends Controller
             'acceptedTenant:id,name,phone,city,formatted_location,latitude,longitude',
             'offers.tenant:id,name,phone,city,formatted_location,latitude,longitude',
         ])->where('token', $token)->firstOrFail();
+
+        $offerTenantIds = $sos->offers->pluck('tenant_id')->filter()->unique()->values()->all();
+        $reviewStats = ! empty($offerTenantIds)
+            ? ClientReview::withoutGlobalScopes()
+                ->whereIn('tenant_id', $offerTenantIds)
+                ->where('published_publicly', true)
+                ->whereNotNull('rating')
+                ->selectRaw('tenant_id, COUNT(*) as reviews_count, AVG(rating) as avg_rating')
+                ->groupBy('tenant_id')
+                ->get()
+                ->keyBy('tenant_id')
+            : collect();
 
         return Inertia::render('Public/SosTrack', [
             'sos' => [
@@ -262,25 +306,38 @@ class PublicSosController extends Controller
                 'description' => $sos->description,
                 'latitude' => $sos->latitude,
                 'longitude' => $sos->longitude,
+                'responder_latitude' => $sos->responder_latitude,
+                'responder_longitude' => $sos->responder_longitude,
+                'responder_location_updated_at' => $sos->responder_location_updated_at?->format('H:i:s'),
                 'location_label' => $sos->location_label,
+                'photo_urls' => $sos->photoUrls(),
                 'status' => $sos->status,
                 'accepted_price' => $sos->accepted_price,
                 'accepted_eta_minutes' => $sos->accepted_eta_minutes,
                 'accepted_tenant' => $sos->acceptedTenant,
+                'driver_rating' => $sos->driver_rating,
+                'driver_review_comment' => $sos->driver_review_comment,
+                'reviewed_at' => $sos->reviewed_at?->format('d/m/Y à H:i'),
                 'created_at' => $sos->created_at?->format('d/m/Y à H:i'),
-                'offers' => $sos->offers->map(fn (RoadsideSosOffer $o) => [
-                    'id' => $o->id,
-                    'price' => $o->price,
-                    'eta_minutes' => $o->eta_minutes,
-                    'distance_km' => $o->distance_km,
-                    'message' => $o->message,
-                    'status' => $o->status,
-                    'garage_name' => $o->tenant?->name,
-                    'garage_phone' => $o->tenant?->phone,
-                    'garage_city' => $o->tenant?->city,
-                    'garage_lat' => $o->tenant?->latitude ? (float) $o->tenant->latitude : null,
-                    'garage_lon' => $o->tenant?->longitude ? (float) $o->tenant->longitude : null,
-                ])->values(),
+                'offers' => $sos->offers->map(function (RoadsideSosOffer $o) use ($reviewStats) {
+                    $rev = $reviewStats->get($o->tenant_id);
+
+                    return [
+                        'id' => $o->id,
+                        'price' => $o->price,
+                        'eta_minutes' => $o->eta_minutes,
+                        'distance_km' => $o->distance_km,
+                        'message' => $o->message,
+                        'status' => $o->status,
+                        'garage_name' => $o->tenant?->name,
+                        'garage_phone' => $o->tenant?->phone,
+                        'garage_city' => $o->tenant?->city,
+                        'garage_lat' => $o->tenant?->latitude ? (float) $o->tenant->latitude : null,
+                        'garage_lon' => $o->tenant?->longitude ? (float) $o->tenant->longitude : null,
+                        'garage_rating' => $rev && $rev->avg_rating ? round((float) $rev->avg_rating, 1) : null,
+                        'garage_reviews_count' => (int) ($rev->reviews_count ?? 0),
+                    ];
+                })->values(),
             ],
         ]);
     }
@@ -321,5 +378,96 @@ class PublicSosController extends Controller
         }
 
         return back()->with('success', 'Offre acceptée ! Le dépanneur a été prévenu et se met en route.');
+    }
+
+    public function cancel(string $token, GreenApiService $greenApi): RedirectResponse
+    {
+        $sos = RoadsideSosRequest::where('token', $token)->firstOrFail();
+
+        if (in_array($sos->status, [RoadsideSosRequest::STATUS_RESOLVED, RoadsideSosRequest::STATUS_CANCELLED], true)) {
+            return back()->with('error', 'Cette demande SOS ne peut plus être annulée.');
+        }
+
+        $acceptedTenantId = $sos->accepted_tenant_id;
+
+        $sos->update([
+            'status' => RoadsideSosRequest::STATUS_CANCELLED,
+            'cancelled_at' => now(),
+        ]);
+
+        if ($acceptedTenantId) {
+            $garage = Tenant::find($acceptedTenantId);
+            if ($garage && ! empty($garage->phone)) {
+                try {
+                    $greenApi->sendMessage(
+                        $garage->phone,
+                        "ℹ️ *SOS ANNULÉ* : Le conducteur {$sos->driver_name} ({$sos->driver_phone}) a annulé sa demande de dépannage ({$sos->breakdown_type})."
+                    );
+                } catch (\Throwable) {
+                    // non-blocking
+                }
+            }
+        }
+
+        return back()->with('success', 'Votre demande SOS a bien été annulée.');
+    }
+
+    public function submitReview(Request $request, string $token): RedirectResponse
+    {
+        $sos = RoadsideSosRequest::where('token', $token)->firstOrFail();
+
+        if ($sos->status !== RoadsideSosRequest::STATUS_RESOLVED || ! $sos->accepted_tenant_id) {
+            return back()->with('error', 'Vous pourrez noter le dépanneur une fois l\'intervention terminée.');
+        }
+
+        if ($sos->reviewed_at !== null) {
+            return back()->with('error', 'Vous avez déjà évalué cette intervention.');
+        }
+
+        $validated = $request->validate([
+            'rating' => ['required', 'integer', 'min:1', 'max:5'],
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $sos->update([
+            'driver_rating' => (int) $validated['rating'],
+            'driver_review_comment' => trim((string) ($validated['comment'] ?? '')) ?: null,
+            'reviewed_at' => now(),
+        ]);
+
+        // Enregistre aussi un avis public pour alimenter la note du garage
+        try {
+            $phone = trim((string) $sos->driver_phone);
+            $customer = \App\Models\Customer::withoutTenantScope()
+                ->where('tenant_id', $sos->accepted_tenant_id)
+                ->where(function ($q) use ($phone) {
+                    $q->where('phone', $phone)->orWhere('whatsapp_phone', $phone);
+                })
+                ->first();
+
+            if (! $customer) {
+                $customer = \App\Models\Customer::withoutTenantScope()->create([
+                    'tenant_id' => $sos->accepted_tenant_id,
+                    'name' => $sos->driver_name ?: 'Client SOS',
+                    'phone' => $phone,
+                    'whatsapp_phone' => $phone,
+                ]);
+            }
+
+            ClientReview::withoutGlobalScopes()->create([
+                'tenant_id' => $sos->accepted_tenant_id,
+                'customer_id' => $customer->id,
+                'repair_order_id' => $sos->repair_order_id,
+                'token' => Str::random(32),
+                'rating' => (int) $validated['rating'],
+                'comment' => trim((string) ($validated['comment'] ?? '')) ?: "Dépannage SOS ({$sos->breakdown_type}) évalué par {$sos->driver_name}.",
+                'published_publicly' => true,
+                'submitted_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('SOS ClientReview creation failed (non-blocking)', ['error' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Merci pour votre avis ! Il a bien été enregistré.');
     }
 }
