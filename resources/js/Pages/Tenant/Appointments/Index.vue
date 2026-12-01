@@ -15,6 +15,14 @@ const props = defineProps({
     customers: Array,
     vehicles: Array,
     mechanics: Array,
+    bays: {
+        type: Array,
+        default: () => [
+            'Pont 1', 'Pont 2', 'Pont 3', 'Pont 4',
+            'Pont 5', 'Pont 6', 'Pont 7', 'Pont 8',
+            'Zone Diagnostic 1', 'Zone Diagnostic 2', 'Zone Diagnostic 3',
+        ],
+    },
     defaultDialCode: { type: String, default: '+237' },
     countries: { type: Array, default: () => [] },
 });
@@ -612,7 +620,10 @@ function linkStatusBadge(status) {
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Pont / Baie</label>
-                        <input v-model="form.bay_name" type="text" class="form-control" />
+                        <select v-model="form.bay_name" class="form-select">
+                            <option value="">-- Non affecté --</option>
+                            <option v-for="b in bays" :key="b" :value="b">{{ b }}</option>
+                        </select>
                     </div>
                 </div>
 
@@ -715,7 +726,10 @@ function linkStatusBadge(status) {
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">Pont / Baie</label>
-                        <input v-model="validateLinkForm.bay_name" type="text" class="form-control" placeholder="Ex: Pont 1" />
+                        <select v-model="validateLinkForm.bay_name" class="form-select">
+                            <option value="">-- Non affecté --</option>
+                            <option v-for="b in bays" :key="b" :value="b">{{ b }}</option>
+                        </select>
                     </div>
                 </div>
 

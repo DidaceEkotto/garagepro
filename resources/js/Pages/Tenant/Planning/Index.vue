@@ -2,7 +2,7 @@
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const props = defineProps({
     selectedDate: { type: String, required: true },
@@ -11,9 +11,11 @@ const props = defineProps({
     appointments: { type: Array, default: () => [] },
     repairOrders: { type: Array, default: () => [] },
     mechanics: { type: Array, default: () => [] },
+    liveTracker: { type: Array, default: () => [] },
+    myWorkspace: { type: Object, default: null },
 });
 
-const bayPalette = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
+const bayPalette = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#ef4444', '#14b8a6', '#6366f1', '#0ea5e9', '#84cc16'];
 
 function bayColor(index) {
     return bayPalette[index % bayPalette.length];
@@ -83,6 +85,32 @@ function submitAssign() {
 function updateRoMechanic(roId, mechanicId) {
     router.patch(`/planning-atelier/or/${roId}`, { assigned_mechanic_id: mechanicId || null }, { preserveScroll: true });
 }
+
+function updateRoBay(roId, bayName) {
+    router.patch(`/planning-atelier/or/${roId}`, { bay_name: bayName || null }, { preserveScroll: true });
+}
+
+function workshopStatusMeta(status) {
+    return {
+        sur_pont: { label: 'Sur le pont', cls: 'bg-success text-white' },
+        en_pause: { label: 'En pause', cls: 'bg-warning text-dark' },
+        termine: { label: 'Terminé', cls: 'bg-secondary text-white' },
+        planifie: { label: 'Planifié', cls: 'bg-light text-dark border' },
+    }[status] || { label: status || 'Planifié', cls: 'bg-light text-dark border' };
+}
+
+let liveRefreshTimer = null;
+onMounted(() => {
+    liveRefreshTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+            router.reload({ only: ['appointments', 'repairOrders', 'liveTracker', 'myWorkspace'], preserveScroll: true, preserveState: true });
+        }
+    }, 15000);
+});
+
+onBeforeUnmount(() => {
+    if (liveRefreshTimer) clearInterval(liveRefreshTimer);
+});
 </script>
 
 <template>
@@ -192,6 +220,46 @@ function updateRoMechanic(roId, mechanicId) {
             </div>
         </div>
 
+        <!-- Suivi en direct de l'atelier (Propriétaire / Chef d'atelier) -->
+        <div v-if="liveTracker.length" class="card border-0 shadow-sm mb-4 overflow-hidden">
+            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom">
+                <div class="fw-bold small d-flex align-items-center gap-2">
+                    <span class="badge bg-success rounded-pill">En direct</span>
+                    <span>Suivi des professionnels sur pont / baie</span>
+                </div>
+                <span class="text-muted" style="font-size: 0.76rem;">Actualisation automatique toutes les 15s</span>
+            </div>
+            <div class="card-body p-3">
+                <div class="row g-2">
+                    <div v-for="t in liveTracker" :key="t.id" class="col-md-6 col-xl-4">
+                        <div class="border rounded-3 p-2 px-3 bg-light h-100 d-flex flex-column justify-content-between gap-1">
+                            <div class="d-flex justify-content-between align-items-center gap-2">
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-semibold">{{ t.bay_name }}</span>
+                                <span class="badge rounded-pill" :class="workshopStatusMeta(t.workshop_status).cls">
+                                    {{ workshopStatusMeta(t.workshop_status).label }}
+                                </span>
+                            </div>
+                            <div class="small mt-1">
+                                <div class="fw-bold text-dark">
+                                    <i class="bi bi-person-workspace me-1 text-primary"></i>{{ t.mechanic_name }}
+                                    <span v-if="!t.acknowledged" class="badge bg-warning text-dark ms-1" style="font-size: 0.65rem;">Non lu</span>
+                                    <span v-else class="badge bg-success-subtle text-success ms-1" style="font-size: 0.65rem;">Vu</span>
+                                </div>
+                                <div class="text-muted text-truncate">
+                                    <i class="bi bi-car-front me-1"></i>{{ t.vehicle_label || t.customer_name }}
+                                    <span v-if="t.work_started_at"> • Démarré à {{ t.work_started_at }}</span>
+                                    <span v-else-if="t.scheduled_time"> • Prévu {{ t.scheduled_time }}</span>
+                                </div>
+                                <div v-if="t.mechanic_note" class="mt-1 p-1 px-2 bg-white rounded border text-dark" style="font-size: 0.75rem;">
+                                    <i class="bi bi-chat-left-text me-1 text-primary"></i>{{ t.mechanic_note }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Weekly Bay Schedule Grid -->
         <div class="card border-0 shadow-sm mb-4 overflow-hidden">
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center border-bottom">
@@ -257,9 +325,12 @@ function updateRoMechanic(roId, mechanicId) {
                                         <div class="text-muted text-truncate" style="font-size: 0.69rem;" :title="a.vehicle?.license_plate ?? a.reason">
                                             {{ a.vehicle?.license_plate ?? a.reason }}
                                         </div>
-                                        <div v-if="a.mechanic" class="mt-1 pt-1 border-top" style="font-size: 0.67rem;">
+                                        <div v-if="a.mechanic" class="mt-1 pt-1 border-top d-flex flex-column gap-1" style="font-size: 0.67rem;">
                                             <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-medium d-block text-truncate" :title="a.mechanic.name">
                                                 {{ a.mechanic.name }}
+                                            </span>
+                                            <span v-if="a.workshop_status && a.workshop_status !== 'planifie'" class="badge rounded-pill d-block text-truncate" :class="workshopStatusMeta(a.workshop_status).cls">
+                                                {{ workshopStatusMeta(a.workshop_status).label }}
                                             </span>
                                         </div>
                                     </div>
@@ -288,12 +359,13 @@ function updateRoMechanic(roId, mechanicId) {
                             <th class="ps-3">N° OR</th>
                             <th>Client &amp; Véhicule</th>
                             <th>Statut</th>
-                            <th class="pe-3" style="width: 260px;">Mécanicien affecté</th>
+                            <th style="width: 180px;">Pont / Baie</th>
+                            <th class="pe-3" style="width: 230px;">Mécanicien affecté</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-if="!repairOrders.length">
-                            <td colspan="4" class="text-center text-muted py-4">
+                            <td colspan="5" class="text-center text-muted py-4">
                                 <i class="bi bi-check-circle text-success fs-5 d-block mb-1"></i>
                                 Aucun ordre de réparation actif pour le moment.
                             </td>
@@ -307,11 +379,24 @@ function updateRoMechanic(roId, mechanicId) {
                                     {{ ro.vehicle?.license_plate }}
                                     <span v-if="ro.vehicle?.brand"> — {{ ro.vehicle.brand }} {{ ro.vehicle.model }}</span>
                                 </div>
+                                <div v-if="ro.mechanic_note" class="text-primary mt-1" style="font-size: 0.72rem;">
+                                    <i class="bi bi-chat-left-text me-1"></i>{{ ro.mechanic_note }}
+                                </div>
                             </td>
                             <td>
                                 <span class="badge rounded-pill px-2 py-1" :class="statusBadgeClass(ro.status)">
                                     {{ ro.status }}
                                 </span>
+                            </td>
+                            <td>
+                                <select
+                                    :value="ro.bay_name ?? ''"
+                                    class="form-select form-select-sm"
+                                    @change="updateRoBay(ro.id, $event.target.value)"
+                                >
+                                    <option value="">-- Non affecté --</option>
+                                    <option v-for="b in bays" :key="b" :value="b">{{ b }}</option>
+                                </select>
                             </td>
                             <td class="pe-3">
                                 <select

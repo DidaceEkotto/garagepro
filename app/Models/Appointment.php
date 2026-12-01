@@ -21,6 +21,20 @@ class Appointment extends Model
     public const STATUS_RESCHEDULED = 'reporte';
     public const STATUS_CANCELLED = 'annule';
 
+    public const WORKSHOP_BAYS = [
+        'Pont 1',
+        'Pont 2',
+        'Pont 3',
+        'Pont 4',
+        'Pont 5',
+        'Pont 6',
+        'Pont 7',
+        'Pont 8',
+        'Zone Diagnostic 1',
+        'Zone Diagnostic 2',
+        'Zone Diagnostic 3',
+    ];
+
     protected $fillable = [
         'tenant_id',
         'agency_id',
@@ -32,6 +46,12 @@ class Appointment extends Model
         'scheduled_at',
         'duration_minutes',
         'status',
+        'workshop_status',
+        'mechanic_notified_at',
+        'mechanic_acknowledged_at',
+        'work_started_at',
+        'work_finished_at',
+        'mechanic_note',
         'reason',
         'notes',
         'reminder_sent_at',
@@ -44,6 +64,10 @@ class Appointment extends Model
         return [
             'scheduled_at' => 'datetime',
             'duration_minutes' => 'integer',
+            'mechanic_notified_at' => 'datetime',
+            'mechanic_acknowledged_at' => 'datetime',
+            'work_started_at' => 'datetime',
+            'work_finished_at' => 'datetime',
             'reminder_sent_at' => 'datetime',
             'reminder_2h_sent_at' => 'datetime',
             'reminder_30m_sent_at' => 'datetime',

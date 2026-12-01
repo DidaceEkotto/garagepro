@@ -8,9 +8,11 @@ use App\Models\AppointmentLink;
 use App\Models\B2bMessage;
 use App\Models\MarketplaceOrderItem;
 use App\Models\PlatformMessage;
+use App\Models\RepairOrder;
 use App\Models\RoadsideSosRequest;
 use App\Services\TenantContext;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -94,6 +96,25 @@ class LiveBadgesController extends Controller
                 ->count();
         }
 
+        // 6. Alertes d'affectation sur pont / OR pour le professionnel connecté
+        $myBayAlerts = 0;
+        $user = Auth::guard('web')->user();
+        if ($user) {
+            $myBayAlerts = Appointment::where('tenant_id', $tenantId)
+                ->where('assigned_mechanic_id', $user->id)
+                ->whereNotIn('status', [Appointment::STATUS_CANCELLED])
+                ->whereNotNull('mechanic_notified_at')
+                ->whereNull('mechanic_acknowledged_at')
+                ->count();
+
+            $myBayAlerts += RepairOrder::where('tenant_id', $tenantId)
+                ->where('assigned_mechanic_id', $user->id)
+                ->whereNotIn('status', [RepairOrder::STATUS_COMPLETED, RepairOrder::STATUS_DELIVERED])
+                ->whereNotNull('mechanic_notified_at')
+                ->whereNull('mechanic_acknowledged_at')
+                ->count();
+        }
+
         return response()->json([
             'ok' => true,
             'badges' => [
@@ -102,7 +123,9 @@ class LiveBadgesController extends Controller
                 '/depannage-sos' => $sosCount,
                 '/reseau-pro' => $unreadB2b,
                 '/marketplace-gestion/commandes' => $pendingOrders,
+                '/planning-atelier' => $myBayAlerts,
             ],
+            'my_bay_alerts' => $myBayAlerts,
         ]);
     }
 }

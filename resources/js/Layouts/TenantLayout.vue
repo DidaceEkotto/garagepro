@@ -49,6 +49,7 @@ const payrollAlert = computed(() => page.props.payrollAlert);
 const affiliateAlert = computed(() => page.props.affiliateAlert ?? null);
 const unreadMessagesCount = computed(() => liveBadges.value['/messagerie'] ?? (page.props.unreadMessagesCount ?? 0));
 const pendingMarketplaceOrdersCount = computed(() => liveBadges.value['/marketplace-gestion/commandes'] ?? (page.props.pendingMarketplaceOrdersCount ?? 0));
+const myBayAlertsCount = computed(() => liveBadges.value['/planning-atelier'] ?? 0);
 const pendingAppointmentRequestsCount = computed(() => liveBadges.value['/rendez-vous'] ?? (page.props.pendingAppointmentRequestsCount ?? 0));
 const openSosCount = computed(() => liveBadges.value['/depannage-sos'] ?? 0);
 const unreadB2bCount = computed(() => liveBadges.value['/reseau-pro'] ?? 0);
@@ -87,6 +88,7 @@ function badgeCountFor(href) {
     if (href === '/depannage-sos') return openSosCount.value;
     if (href === '/reseau-pro') return unreadB2bCount.value;
     if (href === '/marketplace-gestion/commandes') return pendingMarketplaceOrdersCount.value;
+    if (href === '/planning-atelier') return myBayAlertsCount.value;
     return 0;
 }
 
@@ -833,6 +835,14 @@ function resetDemo() {
                         {{ t('layoutExtra.newAppointmentRequestsBanner', { count: pendingAppointmentRequestsCount }) }}
                     </div>
                     <Link href="/rendez-vous" class="btn btn-warning btn-sm ms-2 text-nowrap fw-semibold text-dark">{{ t('layoutExtra.reviewAndValidate') }}</Link>
+                </div>
+
+                <div v-if="myBayAlertsCount > 0" class="alert alert-primary border-0 shadow-sm d-flex justify-content-between align-items-center mb-3 py-2 small">
+                    <div>
+                        <i class="bi bi-wrench-adjustable-circle-fill me-2"></i>
+                        <strong>Affectation Atelier :</strong> Vous avez <strong>{{ myBayAlertsCount }}</strong> nouvelle(s) affectation(s) sur pont ou ordre de réparation !
+                    </div>
+                    <Link href="/tableau-de-bord" class="btn btn-primary btn-sm ms-2 text-nowrap fw-semibold">Voir mon poste</Link>
                 </div>
 
                 <div v-if="payrollAlert" class="alert alert-info d-flex justify-content-between align-items-center mb-3 py-2 small">

@@ -1,18 +1,42 @@
 <script setup>
 import TenantLayout from '@/Layouts/TenantLayout.vue';
-import { Head, Link } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { computed, reactive } from 'vue';
 
 const props = defineProps({
     tenantType: { type: String, default: 'garage' },
     technicalKpis: { type: Object, default: null },
     insuranceKpis: { type: Object, default: null },
     partsShopKpis: { type: Object, default: null },
+    mechanicWorkspace: { type: Object, default: null },
+    workshopLiveTracker: { type: Array, default: () => [] },
     kpis: Object,
     revenueSeries: Array,
     ordersByStatus: Array,
     recentOrders: Array,
 });
+
+const bayNotes = reactive({});
+
+function acknowledgeMyAssignments() {
+    router.post('/mon-poste/acquitter', {}, { preserveScroll: true });
+}
+
+function updateAppointmentProgress(apptId, workshopStatus) {
+    router.patch(`/mon-poste/rdv/${apptId}/progression`, {
+        workshop_status: workshopStatus,
+        mechanic_note: bayNotes[apptId] ?? undefined,
+    }, { preserveScroll: true });
+}
+
+function workshopStatusBadge(status) {
+    return {
+        sur_pont: { label: 'Sur le pont', cls: 'bg-success text-white' },
+        en_pause: { label: 'En pause', cls: 'bg-warning text-dark' },
+        termine: { label: 'Terminé', cls: 'bg-secondary text-white' },
+        planifie: { label: 'Planifié', cls: 'bg-light text-dark border' },
+    }[status] || { label: status || 'Planifié', cls: 'bg-light text-dark border' };
+}
 
 function fmt(n) {
     return new Intl.NumberFormat('fr-FR').format(n ?? 0) + ' FCFA';
@@ -218,6 +242,124 @@ const statusColors = [
                 <div class="card border-0 shadow-sm p-3">
                     <div class="small text-muted">Montant total approuvé</div>
                     <div class="h4 fw-bold mb-0">{{ fmt(insuranceKpis.approvedTotal) }}</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mon Poste Atelier (Mécanicien / Professionnel affecté sur un pont) -->
+        <div
+            v-if="mechanicWorkspace && (mechanicWorkspace.appointments?.length || mechanicWorkspace.repairOrders?.length)"
+            class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden"
+        >
+            <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom">
+                <div class="fw-bold text-dark d-flex align-items-center gap-2">
+                    <i class="bi bi-wrench-adjustable-circle-fill text-primary fs-5"></i>
+                    <span>Mon Poste Atelier &amp; Mes Ponts Affectés</span>
+                    <span v-if="mechanicWorkspace.unacknowledgedCount > 0" class="badge bg-danger rounded-pill">
+                        {{ mechanicWorkspace.unacknowledgedCount }} nouvelle(s)
+                    </span>
+                </div>
+                <button
+                    v-if="mechanicWorkspace.unacknowledgedCount > 0"
+                    type="button"
+                    class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold"
+                    @click="acknowledgeMyAssignments"
+                >
+                    <i class="bi bi-check2-all me-1"></i>J'ai pris connaissance
+                </button>
+            </div>
+            <div class="card-body p-3">
+                <div v-if="mechanicWorkspace.appointments?.length" class="row g-3 mb-2">
+                    <div v-for="a in mechanicWorkspace.appointments" :key="a.id" class="col-md-6">
+                        <div class="border rounded-4 p-3 h-100" :class="a.is_new_alert ? 'border-primary bg-primary-subtle bg-opacity-10' : 'bg-light'">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                <span class="badge bg-primary fs-6 px-3 py-2">{{ a.bay_name }}</span>
+                                <span class="badge rounded-pill px-2 py-1" :class="workshopStatusBadge(a.workshop_status).cls">
+                                    {{ workshopStatusBadge(a.workshop_status).label }}
+                                </span>
+                            </div>
+                            <div class="fw-bold text-dark">
+                                {{ a.vehicle?.license_plate || 'Véhicule' }}
+                                <span v-if="a.vehicle?.brand" class="fw-normal text-muted">— {{ a.vehicle.brand }} {{ a.vehicle.model }}</span>
+                            </div>
+                            <div class="small text-muted mb-2">
+                                Client : {{ a.customer?.name }} • Prévu : {{ a.scheduled_at_formatted }}
+                                <span v-if="a.work_started_label"> • Démarré à {{ a.work_started_label }}</span>
+                            </div>
+                            <div class="input-group input-group-sm mb-2">
+                                <input
+                                    v-model="bayNotes[a.id]"
+                                    type="text"
+                                    class="form-control"
+                                    :placeholder="a.mechanic_note || 'Note rapide pour le responsable (ex: Vidange en cours...)'"
+                                />
+                            </div>
+                            <div class="d-flex flex-wrap gap-1">
+                                <button
+                                    type="button"
+                                    class="btn btn-success btn-sm"
+                                    :disabled="a.workshop_status === 'sur_pont'"
+                                    @click="updateAppointmentProgress(a.id, 'sur_pont')"
+                                >
+                                    <i class="bi bi-play-fill me-1"></i>Démarrer sur le pont
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-warning btn-sm"
+                                    :disabled="a.workshop_status === 'en_pause'"
+                                    @click="updateAppointmentProgress(a.id, 'en_pause')"
+                                >
+                                    <i class="bi bi-pause-fill me-1"></i>Pause
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-outline-secondary btn-sm"
+                                    @click="updateAppointmentProgress(a.id, 'termine')"
+                                >
+                                    <i class="bi bi-check2-circle me-1"></i>Terminer
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-if="mechanicWorkspace.repairOrders?.length" class="mt-2 pt-2 border-top small">
+                    <div class="fw-bold text-muted mb-2">Mes Ordres de Réparation assignés :</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <Link
+                            v-for="ro in mechanicWorkspace.repairOrders"
+                            :key="ro.id"
+                            href="/ordres-reparation"
+                            class="btn btn-outline-dark btn-sm rounded-pill px-3"
+                        >
+                            <strong>{{ ro.order_number }}</strong> • {{ ro.bay_name }} ({{ ro.vehicle?.license_plate }})
+                        </Link>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Suivi en direct des mécaniciens sur pont (Propriétaire / Responsable) -->
+        <div v-if="workshopLiveTracker && workshopLiveTracker.length" class="card border-0 shadow-sm rounded-4 mb-4 p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-bold small text-dark">
+                    <i class="bi bi-activity text-success me-2"></i>Suivi en direct de l'atelier (Ponts &amp; Mécaniciens)
+                </div>
+                <Link href="/planning-atelier" class="btn btn-outline-primary btn-sm rounded-pill px-3">Ouvrir le planning</Link>
+            </div>
+            <div class="row g-2 small">
+                <div v-for="t in workshopLiveTracker" :key="t.id" class="col-md-4 col-lg-3">
+                    <div class="p-2 bg-light rounded-3 border h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong class="text-primary">{{ t.bay_name }}</strong>
+                            <span class="badge rounded-pill" :class="workshopStatusBadge(t.workshop_status).cls">{{ workshopStatusBadge(t.workshop_status).label }}</span>
+                        </div>
+                        <div class="fw-semibold text-dark text-truncate">{{ t.mechanic_name }}</div>
+                        <div class="text-muted text-truncate">{{ t.vehicle_label }}</div>
+                        <div v-if="t.mechanic_note" class="text-dark mt-1 text-truncate" :title="t.mechanic_note">
+                            <i class="bi bi-chat-left-text me-1 text-primary"></i>{{ t.mechanic_note }}
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

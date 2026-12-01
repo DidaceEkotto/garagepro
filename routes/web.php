@@ -483,6 +483,13 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::patch('/planning-atelier/or/{repairOrder}', [WorkshopPlanningController::class, 'assignRepairOrder'])->name('tenant.planning.assign_ro');
     });
 
+    // Poste mécanicien : prise de connaissance des alertes & suivi d'avancement en direct
+    Route::middleware('tenant.type:garage,centre_technique')->group(function () {
+        Route::post('/mon-poste/acquitter', [WorkshopPlanningController::class, 'acknowledgeAssignments'])->name('tenant.mechanic.acknowledge');
+        Route::patch('/mon-poste/rdv/{appointment}/progression', [WorkshopPlanningController::class, 'updateAppointmentProgress'])->name('tenant.mechanic.rdv_progress');
+        Route::patch('/mon-poste/or/{repairOrder}/progression', [WorkshopPlanningController::class, 'updateRepairOrderProgress'])->name('tenant.mechanic.or_progress');
+    });
+
     // Rappels Périodiques (Vidange, Visite Technique, Assurance, Courroie/Plaquettes — tous espaces)
     Route::middleware('tenant.permission:clients.view|vehicles.view|receptions.manage')->group(function () {
         Route::get('/rappels-entretien', [MaintenanceReminderController::class, 'index'])->name('tenant.maintenance_reminders.index');

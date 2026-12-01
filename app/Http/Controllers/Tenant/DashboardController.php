@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Models\Appointment;
 use App\Models\Customer;
 use App\Models\InsuranceClaim;
 use App\Models\InsurancePolicy;
@@ -16,7 +17,9 @@ use App\Models\TechnicalInspection;
 use App\Models\Tenant;
 use App\Models\VehicleReception;
 use App\Services\TenantContext;
+use App\Services\WorkshopAssignmentService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -136,11 +139,43 @@ class DashboardController extends Controller
                 ->sum('subtotal'),
         ] : null;
 
+        $user = Auth::guard('web')->user();
+        $isWorkshop = in_array($tenantType, [Tenant::TYPE_GARAGE, Tenant::TYPE_TECHNICAL_CENTER], true);
+        $mechanicWorkspace = ($isWorkshop && $user)
+            ? app(WorkshopAssignmentService::class)->mechanicWorkspaceData($user->id)
+            : null;
+
+        $workshopLiveTracker = $isWorkshop
+            ? Appointment::with(['mechanic:id,name', 'vehicle:id,license_plate,brand,model', 'customer:id,name'])
+                ->whereNotNull('assigned_mechanic_id')
+                ->whereNotIn('status', [Appointment::STATUS_CANCELLED])
+                ->where(function ($q) {
+                    $q->whereIn('workshop_status', ['sur_pont', 'en_pause'])
+                        ->orWhereDate('scheduled_at', now()->toDateString());
+                })
+                ->orderByRaw("CASE WHEN workshop_status = 'sur_pont' THEN 0 WHEN workshop_status = 'en_pause' THEN 1 ELSE 2 END")
+                ->take(10)
+                ->get()
+                ->map(fn (Appointment $a) => [
+                    'id' => $a->id,
+                    'bay_name' => $a->bay_name ?: 'Non affecté',
+                    'workshop_status' => $a->workshop_status ?: 'planifie',
+                    'mechanic_name' => $a->mechanic?->name ?? 'Mécanicien',
+                    'vehicle_label' => trim(($a->vehicle?->license_plate ?? '').' '.($a->vehicle?->brand ?? '')),
+                    'work_started_at' => $a->work_started_at?->format('H:i'),
+                    'mechanic_note' => $a->mechanic_note,
+                    'acknowledged' => $a->mechanic_acknowledged_at !== null,
+                ])
+                ->values()
+            : [];
+
         return Inertia::render('Tenant/Dashboard', [
             'tenantType' => $tenantType,
             'technicalKpis' => $technicalKpis,
             'insuranceKpis' => $insuranceKpis,
             'partsShopKpis' => $partsShopKpis,
+            'mechanicWorkspace' => $mechanicWorkspace,
+            'workshopLiveTracker' => $workshopLiveTracker,
             'kpis' => [
                 'monthRevenue' => $monthRevenue,
                 'unpaidTotal' => $unpaidTotal,

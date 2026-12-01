@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\AppointmentReminderService;
 use App\Services\TenantContext;
+use App\Services\WorkshopAssignmentService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,7 @@ class AppointmentController extends Controller
             'customers' => Customer::orderBy('name')->get(['id', 'name', 'phone']),
             'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model']),
             'mechanics' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'bays' => Appointment::WORKSHOP_BAYS,
             'defaultDialCode' => $defaultDialCode,
             'countries' => Country::active()->orderBy('name')->get(['code', 'name', 'dial_code']),
         ]);
@@ -143,6 +145,10 @@ class AppointmentController extends Controller
             ]);
         });
 
+        if ($appointment->assigned_mechanic_id) {
+            app(WorkshopAssignmentService::class)->notifyMechanicOfAppointment($appointment);
+        }
+
         if ($appointment->status === Appointment::STATUS_CONFIRMED && $appointment->scheduled_at) {
             app()->terminating(function () {
                 app(AppointmentReminderService::class)->triggerAutomaticCheck();
@@ -159,6 +165,10 @@ class AppointmentController extends Controller
         $validated = $request->validate([
             'custom_message' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        if ($appointment->assigned_mechanic_id) {
+            app(WorkshopAssignmentService::class)->notifyMechanicOfAppointment($appointment);
+        }
 
         $appointment->loadMissing(['customer', 'vehicle', 'tenant']);
         $sent = $reminderService->sendSingleReminder(
@@ -293,6 +303,10 @@ class AppointmentController extends Controller
 
             return $appointment;
         });
+
+        if ($appointment->assigned_mechanic_id) {
+            app(WorkshopAssignmentService::class)->notifyMechanicOfAppointment($appointment);
+        }
 
         $appointment->loadMissing(['customer', 'vehicle', 'tenant']);
         $whatsappSent = $reminderService->sendConfirmationMessage($appointment, app()->getLocale());
