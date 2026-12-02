@@ -100,7 +100,8 @@ class DashboardProfessionalsSettingsTest extends TestCase
             ->assertSessionHas('success');
 
         $tenant->refresh();
-        $this->assertSame('Garage Design Pro', $tenant->name);
+        // Le nom de l'établissement reste verrouillé après inscription
+        $this->assertSame('Garage Design', $tenant->name);
         $this->assertSame('08:00', $tenant->settings['work_start_time']);
         $this->assertSame(2000, $tenant->settings['late_penalty_per_hour']);
         $this->assertNotEmpty($tenant->settings['logo_path'] ?? null);
@@ -130,12 +131,18 @@ class DashboardProfessionalsSettingsTest extends TestCase
 
         $this->assertSame(10000, PlatformSetting::subscriptionPrice());
 
-        // Réinitialisation du mot de passe à 8 zéros (00000000) par le gérant
+        // Réinitialisation avec mot de passe temporaire aléatoire + changement obligatoire par le gérant
         $this->actingAs($gerant, 'web')
             ->post("http://design.mboacar.com/professionnels/{$meca->id}/reinitialiser-mot-de-passe")
             ->assertSessionHas('success');
+        $successFlash = (string) session('success');
+        preg_match('/:\s*([A-Za-z0-9]{12})\s*\(/', $successFlash, $m);
+        $tempPassword = $m[1] ?? '';
+        $this->assertNotEmpty($tempPassword);
+
         $meca->refresh();
-        $this->assertTrue(Hash::check('00000000', $meca->password));
+        $this->assertTrue((bool) $meca->must_change_password);
+        $this->assertTrue(Hash::check($tempPassword, $meca->password));
 
         // Modification du profil personnel avec photo + mot de passe
         $avatar = UploadedFile::fake()->image('avatar.png', 100, 100);
@@ -152,7 +159,7 @@ class DashboardProfessionalsSettingsTest extends TestCase
 
         $this->actingAs($meca, 'web')
             ->put('http://design.mboacar.com/mon-profil/mot-de-passe', [
-                'current_password' => '00000000',
+                'current_password' => $tempPassword,
                 'password' => 'NouveauPass123!',
                 'password_confirmation' => 'NouveauPass123!',
             ])

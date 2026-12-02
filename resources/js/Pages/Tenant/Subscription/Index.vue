@@ -15,11 +15,25 @@ defineProps({
     affiliateLink: { type: Object, default: null },
 });
 
-const tenant = computed(() => usePage().props.tenant);
+const page = usePage();
+const tenant = computed(() => page.props.tenant);
+const flashError = computed(() => page.props.flash?.error || '');
+const supportPhone = computed(() => (page.props.site?.support_whatsapp || page.props.site?.phone || '237690000000').replace(/\D/g, ''));
+const supportWhatsappUrl = computed(() => {
+    const text = `Bonjour support MboaCar, je rencontre une difficulté lors du paiement de mon abonnement (${tenant.value?.name || 'Mon espace'}) : ${flashError.value}`;
+    return `https://wa.me/${supportPhone.value}?text=${encodeURIComponent(text)}`;
+});
 const selectedPayment = ref(null);
+const paying = ref(false);
 
 function payNow() {
-    router.post('/abonnement/payer');
+    if (paying.value) return;
+    paying.value = true;
+    router.post('/abonnement/payer', {}, {
+        onFinish: () => {
+            paying.value = false;
+        },
+    });
 }
 
 function payWithAffiliate() {
@@ -43,6 +57,16 @@ function fmt(n) {
         <div class="mb-4">
             <h1 class="h4 fw-bold mb-0">Abonnement MboaCar</h1>
             <p class="text-muted small mb-0">Gestion de votre formule mensuelle, paiements SaSPay et historique des souscriptions</p>
+        </div>
+
+        <div v-if="flashError" class="alert alert-danger border-0 shadow-sm mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <i class="bi bi-exclamation-octagon-fill me-2"></i>
+                <strong>Problème lors du paiement :</strong> {{ flashError }}
+            </div>
+            <a :href="supportWhatsappUrl" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm fw-semibold">
+                <i class="bi bi-whatsapp me-1"></i>Contacter le support WhatsApp
+            </a>
         </div>
 
         <div v-if="tenant?.isAmbassador && !tenant?.isReadOnly && tenant?.status === 'trialing'" class="alert border-0 shadow-sm mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2" style="background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%); color: #78350f;">
@@ -102,8 +126,9 @@ function fmt(n) {
                     </div>
                 </div>
                 <div class="d-flex flex-wrap gap-2">
-                    <button type="button" class="btn btn-primary px-4 py-2 fw-semibold" @click="payNow">
-                        <i class="bi bi-credit-card me-2"></i>Payer via SaSPay (Mobile Money / Carte)
+                    <button type="button" class="btn btn-primary px-4 py-2 fw-semibold" :disabled="paying" @click="payNow">
+                        <span v-if="paying" class="spinner-border spinner-border-sm me-2" role="status"></span>
+                        <i v-else class="bi bi-credit-card me-2"></i>{{ paying ? 'Redirection vers SaSPay...' : 'Payer via SaSPay (Mobile Money / Carte)' }}
                     </button>
                     <button
                         v-if="affiliateLink"

@@ -854,4 +854,122 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertNotEmpty($component->ambassadorNote);
         $this->assertStringContainsString('MboaCar', $component->ambassadorNote);
     }
+
+    public function test_seo_opengraph_sitemap_image_optimizer_and_dashboard_onboarding(): void
+    {
+        \Illuminate\Support\Facades\Cache::forget('mboacar_sitemap_xml_v1');
+
+        $demoTenant = Tenant::create([
+            'name' => 'Garage Démo Sitemap',
+            'slug' => Tenant::DEMO_SLUG,
+            'email' => 'demo-sitemap@example.com',
+            'city' => 'Douala',
+            'b2b_directory_visible' => true,
+            'status' => Tenant::STATUS_TRIALING,
+            'trial_ends_at' => now()->addDays(7),
+        ]);
+
+        $suspendedTenant = Tenant::create([
+            'name' => 'Garage Suspendu Sitemap',
+            'slug' => 'garage-suspendu-sitemap',
+            'email' => 'susp-sitemap@example.com',
+            'city' => 'Douala',
+            'b2b_directory_visible' => true,
+            'status' => Tenant::STATUS_SUSPENDED,
+        ]);
+
+        $publicTenant = Tenant::create([
+            'name' => 'Garage Excellence SEO',
+            'slug' => 'garage-excellence-seo',
+            'email' => 'seo@example.com',
+            'city' => 'Douala',
+            'phone' => '+237699001122',
+            'b2b_directory_visible' => true,
+            'sos_enabled' => true,
+            'status' => Tenant::STATUS_ACTIVE,
+            'subscription_ends_at' => now()->addDays(30),
+        ]);
+
+        $agency = Agency::withoutTenantScope()->create([
+            'tenant_id' => $publicTenant->id,
+            'name' => 'Agence SEO',
+            'code' => 'AG01',
+            'is_main' => true,
+            'is_active' => true,
+        ]);
+
+        $owner = User::withoutTenantScope()->create([
+            'tenant_id' => $publicTenant->id,
+            'default_agency_id' => $agency->id,
+            'name' => 'Gérant SEO',
+            'email' => 'gerant-seo@example.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'is_active' => true,
+        ]);
+
+        $cat = \App\Models\Category::create([
+            'tenant_id' => null,
+            'name' => 'Véhicules SEO',
+            'slug' => 'vehicules-seo',
+            'is_active' => true,
+        ]);
+
+        $product = \App\Models\Product::withoutTenantScope()->create([
+            'tenant_id' => $publicTenant->id,
+            'category_id' => $cat->id,
+            'listing_type' => 'vehicle',
+            'title' => 'Hyundai Tucson 2022 Automatique',
+            'slug' => 'hyundai-tucson-2022-automatique',
+            'condition' => 'occasion',
+            'price' => 14500000,
+            'stock_quantity' => 1,
+            'country_code' => 'CM',
+            'is_published' => true,
+            'vehicle_specs' => ['year' => 2022, 'mileage' => 38000, 'fuel' => 'essence', 'transmission' => 'automatique', 'city' => 'Douala'],
+        ]);
+
+        // 1. OpenGraph dynamique sur fiche véhicule & vitrine garage
+        $this->get("/marketplace/produit/{$product->slug}")
+            ->assertOk()
+            ->assertSee('og:title', false)
+            ->assertSee('Hyundai Tucson 2022 Automatique', false)
+            ->assertSee('14 500 000 FCFA', false);
+
+        $this->get('/garage/garage-excellence-seo')
+            ->assertOk()
+            ->assertSee('og:title', false)
+            ->assertSee('Garage Excellence SEO', false)
+            ->assertSee('business.business', false);
+
+        // 2. Sitemap XML automatique (inclut public, exclut démo et suspendu)
+        $sitemap = $this->get('/sitemap.xml')
+            ->assertOk();
+        $this->assertStringContainsString('application/xml', (string) $sitemap->headers->get('Content-Type'));
+        $sitemap->assertSee('/garage/garage-excellence-seo', false)
+            ->assertSee('/marketplace/produit/hyundai-tucson-2022-automatique', false)
+            ->assertDontSee(Tenant::DEMO_SLUG, false)
+            ->assertDontSee('garage-suspendu-sitemap', false);
+
+        // 3. ImageOptimizerService redimensionne et compresse une grande image proprement
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $fakeUpload = \Illuminate\Http\UploadedFile::fake()->image('big-car.jpg', 2200, 1200);
+        $storedPath = app(\App\Services\ImageOptimizerService::class)
+            ->storeOptimized($fakeUpload, 'test-optimized', 'public', 1400, 80);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($storedPath);
+
+        if (function_exists('getimagesizefromstring')) {
+            $bytes = \Illuminate\Support\Facades\Storage::disk('public')->get($storedPath);
+            $dims = getimagesizefromstring($bytes);
+            $this->assertNotFalse($dims);
+            $this->assertLessThanOrEqual(1400, $dims[0]);
+            $this->assertLessThanOrEqual(1400, $dims[1]);
+        }
+
+        // 4. Checklist Bien démarrer sur le Dashboard pro
+        $base = "http://{$publicTenant->slug}.".config('garagepro.tenant_base_domain', 'garagepro.app');
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/tableau-de-bord")
+            ->assertOk()
+            ->assertSee('onboarding', false);
+    }
 }

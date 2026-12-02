@@ -17,6 +17,7 @@ use App\Http\Controllers\PublicOrderTrackingController;
 use App\Http\Controllers\PublicQuoteController;
 use App\Http\Controllers\PublicReviewController;
 use App\Http\Controllers\PublicSosController;
+use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\PublicTrackingController;
 use App\Http\Controllers\VehicleHistoryCheckController;
 use App\Http\Controllers\WhatsappBotController;
@@ -91,6 +92,9 @@ Route::get('/api/geocode/reverse', [GeocodeController::class, 'reverse'])
 Route::get('/api/geocode/route', [GeocodeController::class, 'route'])
     ->middleware('throttle:40,1')
     ->name('api.geocode.route');
+
+// Sitemap SEO automatique (garages publics + annonces Marketplace)
+Route::get('/sitemap.xml', [SitemapController::class, 'index'])->name('sitemap.xml');
 
 // Page Contact
 Route::get('/contact', [ContactController::class, 'show'])->name('contact.show');
@@ -438,12 +442,12 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::get('/receptions', [VehicleReceptionController::class, 'index'])->name('tenant.receptions.index');
         Route::get('/receptions/nouvelle', [VehicleReceptionController::class, 'create'])->name('tenant.receptions.create');
         Route::post('/receptions', [VehicleReceptionController::class, 'store'])->name('tenant.receptions.store');
+        Route::post('/receptions/vehicules-courtoisie', [VehicleReceptionController::class, 'storeCourtesyVehicle'])->name('tenant.receptions.courtesy.store');
+        Route::patch('/receptions/vehicules-courtoisie/{courtesyVehicle}/statut', [VehicleReceptionController::class, 'updateCourtesyStatus'])->name('tenant.receptions.courtesy.status');
         Route::get('/receptions/{reception}/modifier', [VehicleReceptionController::class, 'edit'])->name('tenant.receptions.edit');
         Route::put('/receptions/{reception}', [VehicleReceptionController::class, 'update'])->name('tenant.receptions.update');
         Route::post('/receptions/{reception}', [VehicleReceptionController::class, 'update'])->name('tenant.receptions.update_post');
         Route::post('/receptions/{reception}/retour-courtoisie', [VehicleReceptionController::class, 'returnCourtesy'])->name('tenant.receptions.return_courtesy');
-        Route::post('/receptions/vehicules-courtoisie', [VehicleReceptionController::class, 'storeCourtesyVehicle'])->name('tenant.receptions.courtesy.store');
-        Route::patch('/receptions/vehicules-courtoisie/{courtesyVehicle}/statut', [VehicleReceptionController::class, 'updateCourtesyStatus'])->name('tenant.receptions.courtesy.status');
 
         // Ordres de réparation, diagnostic & planification
         Route::get('/ordres-reparation', [RepairOrderController::class, 'index'])->name('tenant.repair_orders.index');

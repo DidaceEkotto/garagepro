@@ -171,6 +171,55 @@ class DashboardController extends Controller
                 ->values()
             : [];
 
+        $productsCount = Product::count();
+        $servicesCount = \App\Models\TenantService::count();
+        $isPartsShop = $tenantType === Tenant::TYPE_PARTS_SHOP;
+
+        $onboardingSteps = [
+            [
+                'key' => 'profile',
+                'title' => 'Compléter votre localisation & téléphone',
+                'subtitle' => 'Indispensable pour apparaître dans les recherches locales',
+                'href' => '/parametres-espace',
+                'icon' => 'bi-geo-alt-fill',
+                'done' => ! empty($tenant->phone) && ! empty($tenant->city),
+            ],
+            $isPartsShop
+                ? [
+                    'key' => 'catalog',
+                    'title' => 'Publier votre 1ère pièce ou voiture',
+                    'subtitle' => 'Rendez vos articles visibles sur le Marketplace public',
+                    'href' => '/marketplace-gestion/produits/creer',
+                    'icon' => 'bi-shop',
+                    'done' => $productsCount > 0,
+                ]
+                : [
+                    'key' => 'sos_services',
+                    'title' => 'Activer le SOS Dépannage ou ajouter une prestation',
+                    'subtitle' => 'Recevez des demandes clients et alertes de proximité',
+                    'href' => '/parametres-espace',
+                    'icon' => 'bi-broadcast-pin',
+                    'done' => (bool) $tenant->sos_enabled || $servicesCount > 0,
+                ],
+            [
+                'key' => 'customer',
+                'title' => $isPartsShop ? 'Gérer vos commandes Marketplace' : 'Enregistrer votre 1er client',
+                'subtitle' => $isPartsShop ? 'Suivez vos ventes et échanges acheteurs' : 'Créez une fiche client et son véhicule',
+                'href' => $isPartsShop ? '/marketplace-gestion/commandes' : '/clients',
+                'icon' => $isPartsShop ? 'bi-bag-check-fill' : 'bi-person-plus-fill',
+                'done' => $isPartsShop ? (MarketplaceOrderItem::where('tenant_id', $tenant->id)->count() > 0) : ($customersCount > 0),
+            ],
+            [
+                'key' => 'marketplace',
+                'title' => $isPartsShop ? 'Publier un 2e article ou véhicule' : 'Publier une pièce ou voiture sur le Marketplace',
+                'subtitle' => 'Générez des revenus supplémentaires en ligne',
+                'href' => '/marketplace-gestion/produits/creer',
+                'icon' => 'bi-car-front-fill',
+                'done' => $isPartsShop ? ($productsCount >= 2) : ($productsCount > 0),
+            ],
+        ];
+        $onboardingCompleted = collect($onboardingSteps)->where('done', true)->count();
+
         return Inertia::render('Tenant/Dashboard', [
             'tenantType' => $tenantType,
             'canViewFinancials' => $canViewFinancials,
@@ -179,6 +228,12 @@ class DashboardController extends Controller
             'partsShopKpis' => $canViewFinancials ? $partsShopKpis : null,
             'mechanicWorkspace' => $mechanicWorkspace,
             'workshopLiveTracker' => $workshopLiveTracker,
+            'onboarding' => [
+                'steps' => $onboardingSteps,
+                'completed' => $onboardingCompleted,
+                'total' => count($onboardingSteps),
+                'all_done' => $onboardingCompleted >= count($onboardingSteps),
+            ],
             'kpis' => [
                 'monthRevenue' => $canViewFinancials ? $monthRevenue : null,
                 'unpaidTotal' => $canViewFinancials ? $unpaidTotal : null,

@@ -172,13 +172,12 @@ class PublicSosController extends Controller
         ]);
 
         $storedPhotos = [];
+        $imageOptimizer = app(\App\Services\ImageOptimizerService::class);
         if ($request->hasFile('photo')) {
-            $ext = strtolower($request->file('photo')->extension() ?: 'jpg');
-            $storedPhotos[] = $request->file('photo')->storeAs('sos-photos', Str::random(32).'.'.$ext, 'public');
+            $storedPhotos[] = $imageOptimizer->storeOptimized($request->file('photo'), 'sos-photos', 'public');
         }
         foreach ($request->file('photos', []) as $file) {
-            $ext = strtolower($file->extension() ?: 'jpg');
-            $storedPhotos[] = $file->storeAs('sos-photos', Str::random(32).'.'.$ext, 'public');
+            $storedPhotos[] = $imageOptimizer->storeOptimized($file, 'sos-photos', 'public');
         }
 
         $dialCode = trim((string) ($validated['driver_dial_code'] ?? ''));

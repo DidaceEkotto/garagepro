@@ -26,7 +26,9 @@
             'marketplace.index',
             'marketplace.best_sellers',
             'marketplace.category',
-            'marketplace.show'
+            'marketplace.show',
+            'public.garage.show',
+            'public.sos.index'
         );
 
         $locale = app()->getLocale();
@@ -106,29 +108,69 @@
                 if (request()->routeIs('marketplace.show')) {
                     $productParam = request()->route('product');
                     $seoProduct = \App\Models\Product::withoutTenantScope()
-                        ->with(['category', 'subCategory'])
+                        ->fromPublicTenant()
+                        ->with(['category', 'subCategory', 'tenant:id,name,city'])
                         ->where('is_published', true)
                         ->where('slug', $productParam)
                         ->first();
                     if (! $seoProduct && is_string($productParam) && ctype_digit($productParam)) {
                         $seoProduct = \App\Models\Product::withoutTenantScope()
-                            ->with(['category', 'subCategory'])
+                            ->fromPublicTenant()
+                            ->with(['category', 'subCategory', 'tenant:id,name,city'])
                             ->where('is_published', true)
                             ->find((int) $productParam);
                     }
                     if ($seoProduct) {
-                        $seoTitle = $seoProduct->title . ' | Marketplace ' . $siteName;
-                        $seoDesc = $formatText($seoProduct->description ?: ($marketplaceDescriptions[$locale] ?? $marketplaceDescriptions['fr']));
+                        $priceFmt = number_format((int) $seoProduct->price, 0, ',', ' ') . ' FCFA';
+                        $seoTitle = $seoProduct->title . ' — ' . $priceFmt . ' | Marketplace ' . $siteName;
+                        if ($seoProduct->isVehicle()) {
+                            $specs = is_array($seoProduct->vehicle_specs) ? $seoProduct->vehicle_specs : [];
+                            $specParts = array_filter([
+                                !empty($specs['year']) ? 'Année ' . $specs['year'] : null,
+                                !empty($specs['mileage']) ? number_format((int) $specs['mileage'], 0, ',', ' ') . ' km' : null,
+                                !empty($specs['fuel']) ? ucfirst((string) $specs['fuel']) : null,
+                                !empty($specs['transmission']) ? ucfirst((string) $specs['transmission']) : null,
+                                !empty($specs['city']) ? (string) $specs['city'] : ($seoProduct->tenant?->city ?? null),
+                            ]);
+                            $vehSummary = 'Voiture à vendre (' . $priceFmt . ')' . (!empty($specParts) ? ' · ' . implode(' · ', $specParts) : '');
+                            $seoDesc = $formatText($vehSummary . ($seoProduct->description ? ' — ' . $seoProduct->description : ''));
+                        } else {
+                            $seoDesc = $formatText(($seoProduct->description ?: ($marketplaceDescriptions[$locale] ?? $marketplaceDescriptions['fr'])) . ' · Prix : ' . $priceFmt);
+                        }
                         if (! empty($seoProduct->images) && is_array($seoProduct->images)) {
                             $seoImg = $buildAbsoluteImageUrl(route('marketplace.product.image', ['product' => $seoProduct->id, 'index' => 0], false)) ?: $defaultImg;
                         }
                         $ogType = 'product';
                     }
+                } elseif (request()->routeIs('public.garage.show')) {
+                    $garageSlug = (string) request()->route('slug');
+                    $seoGarage = \App\Models\Tenant::publiclyVisible()
+                        ->where('slug', $garageSlug)
+                        ->first();
+                    if ($seoGarage) {
+                        $cityPart = $seoGarage->city ? ' — ' . $seoGarage->city : '';
+                        $seoTitle = $seoGarage->name . $cityPart . ' | ' . $siteName;
+                        $loc = $seoGarage->formatted_location ?: trim(($seoGarage->address ? $seoGarage->address . ', ' : '') . ($seoGarage->city ?? ''));
+                        $seoDesc = $formatText(
+                            $seoGarage->name . ($loc ? ' (' . $loc . ')' : '')
+                            . ' — Prenez rendez-vous en ligne, consultez les prestations'
+                            . ($seoGarage->sos_enabled ? ' et le dépannage SOS' : '')
+                            . ' sur ' . $siteName . '.'
+                        );
+                        $showcaseUrls = $seoGarage->showcasePhotoUrls();
+                        if (! empty($showcaseUrls[0])) {
+                            $seoImg = $buildAbsoluteImageUrl($showcaseUrls[0]) ?: $defaultImg;
+                        }
+                        $ogType = 'business.business';
+                    }
+                } elseif (request()->routeIs('public.sos.index')) {
+                    $seoTitle = 'SOS Dépannage Automobile 24/7 — Garages & Dépanneurs proches | ' . $siteName;
+                    $seoDesc = 'En panne sur la route ? Trouvez et contactez les garages et dépanneurs les plus proches en temps réel avec suivi GPS sur ' . $siteName . '.';
                 } elseif (request()->routeIs('marketplace.category')) {
                     $catSlug = request()->route('categorySlug');
-                    $cat = \App\Models\MarketplaceCategory::where('slug', $catSlug)->first();
+                    $cat = \App\Models\Category::where('slug', $catSlug)->first();
                     $catTitle = $cat ? $cat->name : 'Catégorie';
-                    $seoTitle = $catTitle . ' — Marketplace Pièces Auto | ' . $siteName;
+                    $seoTitle = $catTitle . ' — Marketplace Pièces Auto & Voitures | ' . $siteName;
                     $seoDesc = $marketplaceDescriptions[$locale] ?? $marketplaceDescriptions['fr'];
                 } elseif (request()->routeIs('marketplace.best_sellers')) {
                     $seoTitle = 'Bons Plans & Meilleures Ventes Pièces Auto | ' . $siteName;

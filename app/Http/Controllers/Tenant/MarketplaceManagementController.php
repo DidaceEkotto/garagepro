@@ -354,7 +354,8 @@ class MarketplaceManagementController extends Controller
                 if (! in_array($realMime, $allowedMimes, true)) {
                     return back()->withErrors(['images' => 'Format d\'image non autorisé. Formats acceptés : JPEG, PNG, WebP.']);
                 }
-                $imagePaths[] = Storage::disk('local')->putFile("marketplace/{$tenantId}", $file);
+                $imagePaths[] = app(\App\Services\ImageOptimizerService::class)
+                    ->storeOptimized($file, "marketplace/{$tenantId}", 'local');
             }
         }
 
@@ -496,7 +497,8 @@ class MarketplaceManagementController extends Controller
                 if (! in_array($realMime, $allowedMimes, true)) {
                     return back()->withErrors(['images' => 'Format d\'image non autorisé. Formats acceptés : JPEG, PNG, WebP.']);
                 }
-                $keptImages[] = Storage::disk('local')->putFile("marketplace/{$tenantId}", $file);
+                $keptImages[] = app(\App\Services\ImageOptimizerService::class)
+                    ->storeOptimized($file, "marketplace/{$tenantId}", 'local');
             }
         }
 
