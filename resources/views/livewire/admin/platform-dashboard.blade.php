@@ -606,6 +606,13 @@
                                                     <i class="bi bi-whatsapp me-1"></i>Valider WhatsApp
                                                 </button>
                                             @endif
+                                            <a
+                                                href="{{ route('admin.tenants.history', ['tenant' => $t->id]) }}"
+                                                class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold"
+                                                title="Voir tout l'historique d'activité de cet établissement"
+                                            >
+                                                <i class="bi bi-clock-history me-1"></i>Historique
+                                            </a>
                                             <button type="button" wire:click="openAmbassadorModal({{ $t->id }})" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 fw-semibold" title="Offrir des jours gratuits ou gérer le statut Ambassadeur">
                                                 <i class="bi bi-award-fill text-warning me-1"></i>Jours / Ambassadeur
                                             </button>

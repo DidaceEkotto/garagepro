@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureTenantOwner;
 use App\Http\Controllers\Admin\AdminAuthController;
+use App\Http\Controllers\Admin\AdminTenantHistoryController;
 use App\Http\Controllers\Auth\PasswordResetOtpController;
 use App\Http\Controllers\Auth\TenantAuthController;
 use App\Http\Controllers\Auth\TenantRegistrationController;
@@ -732,6 +733,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/logout', [AdminAuthController::class, 'logout'])->name('logout');
         Route::get('/', fn () => view('admin.dashboard', ['section' => 'overview']))->name('dashboard');
         Route::get('/garages', fn () => view('admin.dashboard', ['section' => 'tenants']))->name('tenants');
+        Route::get('/garages/{tenant}/historique', [AdminTenantHistoryController::class, 'show'])->name('tenants.history');
+        Route::get('/garages/{tenant}/historique/export', [AdminTenantHistoryController::class, 'exportCsv'])->name('tenants.history.export');
+        Route::post('/garages/{tenant}/historique/toggle-suspend', [AdminTenantHistoryController::class, 'toggleSuspend'])->name('tenants.history.toggle_suspend');
         Route::get('/ia-diagnostics', fn () => view('admin.dashboard', ['section' => 'ai_diagnostics']))->name('ai_diagnostics');
         Route::get('/messagerie', fn () => view('admin.dashboard', ['section' => 'messages']))->name('messages');
         Route::get('/affiliation', fn () => view('admin.dashboard', ['section' => 'affiliation']))->name('affiliation');

@@ -397,7 +397,10 @@ class PlatformDashboard extends Component
         $base = ($tenant->trial_ends_at && $tenant->trial_ends_at->isFuture()) ? $tenant->trial_ends_at : now();
         $this->ambassadorEndDate = $base->copy()->addDays(30)->format('Y-m-d');
         $this->ambassadorFlag = (bool) $tenant->is_ambassador;
-        $this->ambassadorNote = (string) ($tenant->ambassador_note ?? '');
+        $existingNote = trim((string) ($tenant->ambassador_note ?? ''));
+        $this->ambassadorNote = $existingNote !== ''
+            ? $existingNote
+            : "Offre partenaire / Ambassadeur MboaCar — jours d'accès gratuits accordés par l'administration.";
         $this->ambassadorNotifyOwner = true;
     }
 

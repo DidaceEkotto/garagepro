@@ -723,4 +723,124 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertStringContainsString('suspendu', (string) session('errors')->first('email'));
         $this->assertGuest('web');
     }
+
+    public function test_admin_tenant_history_page_csv_export_suspend_and_ambassador_default_note(): void
+    {
+        $admin = \App\Models\Admin::create([
+            'name' => 'Super Admin Test',
+            'email' => 'superadmin-history@example.com',
+            'role' => \App\Models\Admin::ROLE_SUPER_ADMIN,
+            'password' => \Illuminate\Support\Facades\Hash::make('AdminPass123!'),
+            'is_active' => true,
+        ]);
+
+        $tenant = Tenant::create([
+            'name' => 'Garage Historique Pro',
+            'slug' => 'garage-historique-pro',
+            'email' => 'historique@example.com',
+            'city' => 'Yaoundé',
+            'status' => Tenant::STATUS_ACTIVE,
+            'subscription_ends_at' => now()->addDays(25),
+        ]);
+
+        $agency = Agency::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Agence Bastos',
+            'code' => 'AG01',
+            'is_main' => true,
+            'is_active' => true,
+        ]);
+
+        $owner = User::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'default_agency_id' => $agency->id,
+            'name' => 'Jean Gérant',
+            'email' => 'jean-gerant@example.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'is_active' => true,
+        ]);
+
+        \App\Models\AuditLog::record(
+            action: 'auth.login_success',
+            subject: $owner,
+            actor: $owner,
+            tenantId: $tenant->id
+        );
+
+        \App\Models\Customer::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Client Historique Test',
+            'phone' => '699112233',
+            'type' => 'particulier',
+            'city' => 'Yaoundé',
+        ]);
+
+        $cat = \App\Models\Category::create([
+            'tenant_id' => null,
+            'name' => 'Moteur Test Hist',
+            'slug' => 'moteur-test-hist',
+            'is_active' => true,
+        ]);
+
+        \App\Models\Product::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'category_id' => $cat->id,
+            'listing_type' => 'vehicle',
+            'title' => 'Toyota Corolla 2021 Historique',
+            'slug' => 'toyota-corolla-2021-historique',
+            'condition' => 'occasion',
+            'price' => 8500000,
+            'stock_quantity' => 1,
+            'country_code' => 'CM',
+            'is_published' => true,
+        ]);
+
+        // 1. Invité bloqué
+        $this->get("/admin/garages/{$tenant->id}/historique")
+            ->assertRedirect('/admin/login');
+
+        // 2. Super-Admin voit la page historique + KPI + événements + bouton Actualiser
+        $this->actingAs($admin, 'admin')
+            ->get("/admin/garages/{$tenant->id}/historique")
+            ->assertOk()
+            ->assertSee('Garage Historique Pro')
+            ->assertSee('Actualiser')
+            ->assertSee('Client Historique Test')
+            ->assertSee('Toyota Corolla 2021 Historique')
+            ->assertSee('Connexion réussie');
+
+        // 3. Onglet Équipe du garage
+        $this->actingAs($admin, 'admin')
+            ->get("/admin/garages/{$tenant->id}/historique?tab=team")
+            ->assertOk()
+            ->assertSee('Jean Gérant')
+            ->assertSee('jean-gerant@example.com');
+
+        // 4. Export CSV
+        $csvRes = $this->actingAs($admin, 'admin')
+            ->get("/admin/garages/{$tenant->id}/historique/export");
+        $csvRes->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csvRes->headers->get('Content-Type'));
+
+        // 5. Suspendre / Réactiver depuis la page historique
+        $this->actingAs($admin, 'admin')
+            ->post("/admin/garages/{$tenant->id}/historique/toggle-suspend")
+            ->assertRedirect("/admin/garages/{$tenant->id}/historique");
+        $tenant->refresh();
+        $this->assertSame(Tenant::STATUS_SUSPENDED, $tenant->status);
+
+        $this->actingAs($admin, 'admin')
+            ->post("/admin/garages/{$tenant->id}/historique/toggle-suspend")
+            ->assertRedirect("/admin/garages/{$tenant->id}/historique");
+        $tenant->refresh();
+        $this->assertSame(Tenant::STATUS_ACTIVE, $tenant->status);
+
+        // 6. Modale Jours / Ambassadeur pré-remplit une note par défaut si vide
+        $this->actingAs($admin, 'admin');
+        $component = new \App\Livewire\Admin\PlatformDashboard();
+        $component->openAmbassadorModal($tenant->id);
+        $this->assertNotEmpty($component->ambassadorNote);
+        $this->assertStringContainsString('MboaCar', $component->ambassadorNote);
+    }
 }
