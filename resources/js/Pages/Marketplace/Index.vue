@@ -42,6 +42,13 @@ function applyVehicleFilter() {
     }, { preserveScroll: true });
 }
 
+function setListingType(type) {
+    router.get('/marketplace', {
+        ...props.filters,
+        listing_type: type || undefined,
+    }, { preserveScroll: true });
+}
+
 const topBanner = computed(() => {
     if (props.banners?.top) {
         return props.banners.top;
@@ -91,12 +98,12 @@ function fmt(n) {
                             {{ isBestSellers ? 'Bons plans • Top des ventes' : 'Marketplace Pièces Automobiles' }}
                         </span>
                         <h1 class="h2 fw-bold mb-1">
-                            {{ isBestSellers ? 'Les pièces les plus vendues du moment' : 'Trouvez la bonne pièce auto partout en Afrique' }}
+                            {{ isBestSellers ? 'Les pièces les plus vendues du moment' : 'Pièces auto & Voitures à vendre partout en Afrique' }}
                         </h1>
                         <p class="text-white-50 small mb-0">
                             {{ isBestSellers
                                 ? 'Découvrez les pièces automobiles les plus commandées par les automobilistes et ateliers.'
-                                : 'Pièces neuves, d\'occasion ou adaptables proposées directement par des garages professionnels vérifiés.' }}
+                                : 'Pièces détachées et véhicules (neufs ou d\'occasion) proposés directement par des professionnels vérifiés.' }}
                         </p>
                     </div>
                 </div>
@@ -104,6 +111,34 @@ function fmt(n) {
         </section>
 
         <div class="container py-4">
+            <!-- Filtre rapide Tout / Pièces Auto / Voitures à vendre -->
+            <div v-if="!isBestSellers" class="d-flex flex-wrap gap-2 mb-3">
+                <button
+                    type="button"
+                    class="btn btn-sm rounded-pill px-3 fw-semibold"
+                    :class="!filters?.listing_type ? 'btn-dark' : 'btn-outline-secondary'"
+                    @click="setListingType('')"
+                >
+                    <i class="bi bi-grid me-1"></i>Tout voir
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-sm rounded-pill px-3 fw-semibold"
+                    :class="filters?.listing_type === 'part' ? 'btn-primary' : 'btn-outline-primary'"
+                    @click="setListingType('part')"
+                >
+                    <i class="bi bi-gear-wide-connected me-1"></i>Pièces Auto
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-sm rounded-pill px-3 fw-semibold"
+                    :class="filters?.listing_type === 'vehicle' ? 'btn-success' : 'btn-outline-success'"
+                    @click="setListingType('vehicle')"
+                >
+                    <i class="bi bi-car-front-fill me-1"></i>Voitures à vendre
+                </button>
+            </div>
+
             <!-- Recherche par véhicule (Marque / Modèle / Année) -->
             <div class="card border-0 shadow-sm mb-4">
                 <div class="card-body p-3">

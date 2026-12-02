@@ -30,6 +30,14 @@ function defaultBadgeClass(condition) {
             style="height: 195px; background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);"
         >
             <span
+                v-if="product.listing_type === 'vehicle'"
+                class="badge rounded-pill position-absolute top-0 start-0 m-2 px-2 py-1 shadow-sm bg-success text-white"
+                style="z-index: 2; font-size: 0.72rem;"
+            >
+                <i class="bi bi-car-front-fill me-1"></i>Voiture · {{ product.condition }}
+            </span>
+            <span
+                v-else
                 class="badge rounded-pill position-absolute top-0 start-0 m-2 px-2 py-1 shadow-sm"
                 style="z-index: 2; font-size: 0.72rem;"
                 :class="badgeClass || defaultBadgeClass(product.condition)"
@@ -89,7 +97,14 @@ function defaultBadgeClass(condition) {
                 </span>
             </div>
 
-            <div class="small mb-2" style="font-size: 0.76rem;">
+            <div v-if="product.listing_type === 'vehicle'" class="small text-muted mb-2" style="font-size: 0.75rem;">
+                <span v-if="product.vehicle_specs?.year" class="fw-semibold text-dark">{{ product.vehicle_specs.year }}</span>
+                <span v-if="product.vehicle_specs?.mileage"> · {{ new Intl.NumberFormat('fr-FR').format(product.vehicle_specs.mileage) }} km</span>
+                <span v-if="product.vehicle_specs?.fuel"> · {{ product.vehicle_specs.fuel }}</span>
+                <span v-if="product.vehicle_specs?.transmission"> · {{ product.vehicle_specs.transmission }}</span>
+                <span v-if="product.vehicle_specs?.negotiable" class="badge bg-success-subtle text-success ms-1">Négociable</span>
+            </div>
+            <div v-else class="small mb-2" style="font-size: 0.76rem;">
                 <span v-if="product.stock_quantity > 0" class="text-success fw-semibold">
                     <i class="bi bi-check-circle-fill me-1"></i>{{ t('mp.inStock') }} ({{ product.stock_quantity }})
                 </span>
@@ -101,7 +116,15 @@ function defaultBadgeClass(condition) {
             <div class="h5 fw-bold text-dark mt-auto mb-3">{{ fmt(product.price) }}</div>
 
             <div class="d-flex align-items-center gap-2">
+                <Link
+                    v-if="product.listing_type === 'vehicle'"
+                    :href="`/marketplace/produit/${product.slug || product.id}`"
+                    class="btn btn-success btn-sm flex-grow-1 fw-semibold py-2 rounded-3 shadow-sm"
+                >
+                    <i class="bi bi-car-front-fill me-1"></i>Voir le véhicule
+                </Link>
                 <button
+                    v-else
                     type="button"
                     class="btn btn-primary btn-sm flex-grow-1 fw-semibold py-2 rounded-3 shadow-sm"
                     :disabled="product.stock_quantity <= 0"

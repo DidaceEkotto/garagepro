@@ -108,6 +108,9 @@ Route::get('/marketplace/produit/{product}', [MarketplaceController::class, 'sho
 Route::post('/marketplace/produit/{product}/avis', [MarketplaceController::class, 'storeReview'])
     ->middleware('throttle:10,1')
     ->name('marketplace.review.store');
+Route::post('/marketplace/produit/{product}/demander-visite', [MarketplaceController::class, 'requestVehicleVisit'])
+    ->middleware('throttle:10,1')
+    ->name('marketplace.vehicle.visit');
 Route::get('/marketplace/images/{product}/{index}', [MarketplaceController::class, 'image'])->name('marketplace.product.image');
 Route::get('/marketplace/bannieres/{banner}', [MarketplaceController::class, 'bannerImage'])->name('marketplace.banner.image');
 Route::get('/panier', [MarketplaceController::class, 'cart'])->name('marketplace.cart');
@@ -674,7 +677,11 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::delete('/sous-categories/{subCategory}', [MarketplaceManagementController::class, 'deleteSubCategory'])->name('subcategories.delete');
 
         Route::get('/produits', [MarketplaceManagementController::class, 'products'])->name('products');
+        Route::get('/produits/creer', [MarketplaceManagementController::class, 'createProduct'])->name('products.create');
         Route::post('/produits', [MarketplaceManagementController::class, 'storeProduct'])->name('products.store');
+        Route::get('/produits/{product}/modifier', [MarketplaceManagementController::class, 'editProduct'])->name('products.edit');
+        Route::post('/produits/{product}', [MarketplaceManagementController::class, 'updateProduct'])->name('products.update');
+        Route::post('/produits/{product}/vendu', [MarketplaceManagementController::class, 'markAsSold'])->name('products.sold');
         Route::post('/produits/{product}/toggle', [MarketplaceManagementController::class, 'toggleProduct'])->name('products.toggle');
         Route::delete('/produits/{product}', [MarketplaceManagementController::class, 'deleteProduct'])->name('products.delete');
 

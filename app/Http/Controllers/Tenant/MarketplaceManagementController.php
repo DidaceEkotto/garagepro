@@ -102,17 +102,46 @@ class MarketplaceManagementController extends Controller
         return back()->with('success', 'Sous-catégorie supprimée.');
     }
 
-    public function products(TenantContext $tenantContext): Response
+    private function ensureVehicleCategoryExists(): Category
+    {
+        $cat = Category::where('slug', 'vehicules-voitures')->first();
+
+        if (! $cat) {
+            $cat = Category::create([
+                'tenant_id' => null,
+                'name' => 'Véhicules & Voitures',
+                'slug' => 'vehicules-voitures',
+                'icon' => 'bi-car-front-fill',
+                'is_active' => true,
+            ]);
+
+            foreach (['Berlines', 'SUV & 4x4', 'Pick-up', 'Citadines', 'Utilitaires'] as $subName) {
+                SubCategory::firstOrCreate(
+                    ['category_id' => $cat->id, 'slug' => Str::slug($subName)],
+                    ['tenant_id' => null, 'name' => $subName, 'is_active' => true]
+                );
+            }
+        }
+
+        return $cat;
+    }
+
+    public function products(Request $request, TenantContext $tenantContext): Response
     {
         if (Country::count() === 0) {
             Country::seedDefaults();
         }
 
+        $this->ensureVehicleCategoryExists();
+
         $tenantId = $tenantContext->id();
+        $typeFilter = (string) $request->query('type', 'all');
 
         $products = Product::with(['category', 'subCategory'])
+            ->when(in_array($typeFilter, [Product::TYPE_PART, Product::TYPE_VEHICLE], true), fn ($q) => $q->where('listing_type', $typeFilter))
             ->latest('id')
             ->paginate(20)
+            ->withQueryString()
             ->through(function (Product $p) {
                 $imageUrls = collect($p->images ?? [])->map(fn ($path, $idx) => route('marketplace.product.image', [
                     'product' => $p->id,
@@ -121,6 +150,7 @@ class MarketplaceManagementController extends Controller
 
                 return [
                     'id' => $p->id,
+                    'listing_type' => $p->listing_type ?: Product::TYPE_PART,
                     'title' => $p->title,
                     'sku' => $p->sku,
                     'brand' => $p->brand,
@@ -129,6 +159,7 @@ class MarketplaceManagementController extends Controller
                     'vehicle_model' => $p->vehicle_model,
                     'vehicle_year_from' => $p->vehicle_year_from,
                     'vehicle_year_to' => $p->vehicle_year_to,
+                    'vehicle_specs' => $p->vehicle_specs ?? [],
                     'condition' => $p->condition,
                     'price' => $p->price,
                     'stock_quantity' => $p->stock_quantity,
@@ -146,6 +177,12 @@ class MarketplaceManagementController extends Controller
 
         return Inertia::render('Tenant/Marketplace/Products', [
             'products' => $products,
+            'typeFilter' => $typeFilter,
+            'counts' => [
+                'all' => Product::count(),
+                'part' => Product::where(fn ($q) => $q->where('listing_type', Product::TYPE_PART)->orWhereNull('listing_type'))->count(),
+                'vehicle' => Product::where('listing_type', Product::TYPE_VEHICLE)->count(),
+            ],
             'categories' => Category::availableForTenant($tenantId)
                 ->with(['subCategories' => fn ($q) => $q->availableForTenant($tenantId)->orderBy('name')])
                 ->where('is_active', true)
@@ -156,11 +193,85 @@ class MarketplaceManagementController extends Controller
         ]);
     }
 
+    public function createProduct(Request $request, TenantContext $tenantContext): Response
+    {
+        if (Country::count() === 0) {
+            Country::seedDefaults();
+        }
+
+        $vehicleCategory = $this->ensureVehicleCategoryExists();
+        $tenantId = $tenantContext->id();
+        $tenant = $tenantContext->getTenant();
+        $defaultType = $request->query('type') === Product::TYPE_VEHICLE ? Product::TYPE_VEHICLE : Product::TYPE_PART;
+
+        return Inertia::render('Tenant/Marketplace/ProductCreate', [
+            'defaultType' => $defaultType,
+            'vehicleCategoryId' => $vehicleCategory->id,
+            'categories' => Category::availableForTenant($tenantId)
+                ->with(['subCategories' => fn ($q) => $q->availableForTenant($tenantId)->orderBy('name')])
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(),
+            'countries' => Country::active()->orderBy('name')->get(['code', 'name']),
+            'defaultCountry' => $tenant?->country ?? 'CM',
+            'defaultCity' => $tenant?->city ?? '',
+        ]);
+    }
+
+    public function editProduct(Product $product, TenantContext $tenantContext): Response
+    {
+        if (Country::count() === 0) {
+            Country::seedDefaults();
+        }
+
+        $vehicleCategory = $this->ensureVehicleCategoryExists();
+        $tenantId = $tenantContext->id();
+
+        $imageUrls = collect($product->images ?? [])->map(fn ($path, $idx) => [
+            'index' => $idx,
+            'url' => route('marketplace.product.image', ['product' => $product->id, 'index' => $idx]),
+        ])->values();
+
+        return Inertia::render('Tenant/Marketplace/ProductEdit', [
+            'vehicleCategoryId' => $vehicleCategory->id,
+            'product' => [
+                'id' => $product->id,
+                'listing_type' => $product->listing_type ?: Product::TYPE_PART,
+                'category_id' => $product->category_id,
+                'sub_category_id' => $product->sub_category_id,
+                'title' => $product->title,
+                'sku' => $product->sku,
+                'brand' => $product->brand,
+                'vehicle_compatibility' => $product->vehicle_compatibility,
+                'vehicle_brand' => $product->vehicle_brand,
+                'vehicle_model' => $product->vehicle_model,
+                'vehicle_year_from' => $product->vehicle_year_from,
+                'vehicle_year_to' => $product->vehicle_year_to,
+                'vehicle_specs' => $product->vehicle_specs ?? [],
+                'condition' => $product->condition,
+                'price' => $product->price,
+                'stock_quantity' => $product->stock_quantity,
+                'country_code' => $product->country_code,
+                'description' => $product->description,
+                'is_published' => $product->is_published,
+                'existing_images' => $imageUrls,
+            ],
+            'categories' => Category::availableForTenant($tenantId)
+                ->with(['subCategories' => fn ($q) => $q->availableForTenant($tenantId)->orderBy('name')])
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(),
+            'countries' => Country::active()->orderBy('name')->get(['code', 'name']),
+        ]);
+    }
+
     public function storeProduct(Request $request, TenantContext $tenantContext): RedirectResponse
     {
         $tenantId = $tenantContext->id();
+        $listingType = $request->input('listing_type') === Product::TYPE_VEHICLE ? Product::TYPE_VEHICLE : Product::TYPE_PART;
 
         $data = $request->validate([
+            'listing_type' => ['nullable', Rule::in([Product::TYPE_PART, Product::TYPE_VEHICLE])],
             'category_id' => ['nullable', 'integer', Rule::exists('marketplace_categories', 'id')],
             'new_category_name' => ['nullable', 'string', 'min:2', 'max:120'],
             'sub_category_id' => ['nullable', 'integer', Rule::exists('marketplace_sub_categories', 'id')],
@@ -173,6 +284,17 @@ class MarketplaceManagementController extends Controller
             'vehicle_model' => ['nullable', 'string', 'max:80'],
             'vehicle_year_from' => ['nullable', 'integer', 'min:1950', 'max:2100'],
             'vehicle_year_to' => ['nullable', 'integer', 'min:1950', 'max:2100'],
+            'vehicle_specs' => ['nullable', 'array'],
+            'vehicle_specs.year' => ['nullable', 'integer', 'min:1950', 'max:2100'],
+            'vehicle_specs.mileage' => ['nullable', 'integer', 'min:0', 'max:5000000'],
+            'vehicle_specs.fuel' => ['nullable', Rule::in(['essence', 'diesel', 'hybride', 'electrique', 'gpl'])],
+            'vehicle_specs.transmission' => ['nullable', Rule::in(['manuelle', 'automatique'])],
+            'vehicle_specs.color' => ['nullable', 'string', 'max:60'],
+            'vehicle_specs.doors' => ['nullable', 'integer', 'min:2', 'max:6'],
+            'vehicle_specs.city' => ['nullable', 'string', 'max:120'],
+            'vehicle_specs.vin' => ['nullable', 'string', 'max:40'],
+            'vehicle_specs.negotiable' => ['nullable', 'boolean'],
+            'vehicle_specs.papers_ok' => ['nullable', 'boolean'],
             'condition' => ['required', Rule::in(['neuf', 'occasion', 'adaptable'])],
             'price' => ['required', 'integer', 'min:100'],
             'stock_quantity' => ['required', 'integer', 'min:0'],
@@ -183,7 +305,9 @@ class MarketplaceManagementController extends Controller
         ]);
 
         $categoryId = $data['category_id'] ?? null;
-        if (empty($categoryId) && ! empty($data['new_category_name'])) {
+        if (empty($categoryId) && $listingType === Product::TYPE_VEHICLE) {
+            $categoryId = $this->ensureVehicleCategoryExists()->id;
+        } elseif (empty($categoryId) && ! empty($data['new_category_name'])) {
             $slug = Str::slug($data['new_category_name']);
             $cat = Category::availableForTenant($tenantId)->where('slug', $slug)->first();
             if (! $cat) {
@@ -239,19 +363,25 @@ class MarketplaceManagementController extends Controller
             ? trim(strip_tags($data['description']))
             : null;
 
+        $vehicleSpecs = $listingType === Product::TYPE_VEHICLE
+            ? $this->sanitizeVehicleSpecs($data['vehicle_specs'] ?? [], $data)
+            : null;
+
         $product = Product::create([
             'tenant_id' => $tenantId,
             'category_id' => $categoryId,
             'sub_category_id' => $subCategoryId ?: null,
+            'listing_type' => $listingType,
             'title' => $data['title'],
             'slug' => Str::slug($data['title']).'-'.Str::lower(Str::random(5)),
             'sku' => $data['sku'] ?? null,
-            'brand' => $data['brand'] ?? null,
+            'brand' => $listingType === Product::TYPE_VEHICLE ? ($data['vehicle_brand'] ?? $data['brand'] ?? null) : ($data['brand'] ?? null),
             'vehicle_compatibility' => $data['vehicle_compatibility'] ?? null,
             'vehicle_brand' => $data['vehicle_brand'] ?? null,
             'vehicle_model' => $data['vehicle_model'] ?? null,
-            'vehicle_year_from' => $data['vehicle_year_from'] ?? null,
+            'vehicle_year_from' => $listingType === Product::TYPE_VEHICLE ? ($vehicleSpecs['year'] ?? $data['vehicle_year_from'] ?? null) : ($data['vehicle_year_from'] ?? null),
             'vehicle_year_to' => $data['vehicle_year_to'] ?? null,
+            'vehicle_specs' => $vehicleSpecs,
             'condition' => $data['condition'],
             'price' => $data['price'],
             'stock_quantity' => $data['stock_quantity'],
@@ -263,7 +393,178 @@ class MarketplaceManagementController extends Controller
 
         AuditLog::record('marketplace.product_created', subject: $product, actor: $request->user('web'), tenantId: $tenantId, request: $request);
 
-        return back()->with('success', "Pièce « {$product->title} » publiée sur le Marketplace.");
+        $label = $product->isVehicle() ? 'Véhicule' : 'Pièce';
+
+        return redirect()->route('tenant.marketplace.products')
+            ->with('success', "{$label} « {$product->title} » publié(e) sur le Marketplace.");
+    }
+
+    public function updateProduct(Request $request, Product $product, TenantContext $tenantContext): RedirectResponse
+    {
+        $tenantId = $tenantContext->id();
+        $listingType = $request->input('listing_type', $product->listing_type ?: Product::TYPE_PART);
+        $listingType = $listingType === Product::TYPE_VEHICLE ? Product::TYPE_VEHICLE : Product::TYPE_PART;
+
+        $data = $request->validate([
+            'listing_type' => ['nullable', Rule::in([Product::TYPE_PART, Product::TYPE_VEHICLE])],
+            'category_id' => ['nullable', 'integer', Rule::exists('marketplace_categories', 'id')],
+            'new_category_name' => ['nullable', 'string', 'min:2', 'max:120'],
+            'sub_category_id' => ['nullable', 'integer', Rule::exists('marketplace_sub_categories', 'id')],
+            'new_sub_category_name' => ['nullable', 'string', 'min:2', 'max:120'],
+            'title' => ['required', 'string', 'min:2', 'max:180'],
+            'sku' => ['nullable', 'string', 'max:80'],
+            'brand' => ['nullable', 'string', 'max:100'],
+            'vehicle_compatibility' => ['nullable', 'string', 'max:200'],
+            'vehicle_brand' => ['nullable', 'string', 'max:80'],
+            'vehicle_model' => ['nullable', 'string', 'max:80'],
+            'vehicle_year_from' => ['nullable', 'integer', 'min:1950', 'max:2100'],
+            'vehicle_year_to' => ['nullable', 'integer', 'min:1950', 'max:2100'],
+            'vehicle_specs' => ['nullable', 'array'],
+            'vehicle_specs.year' => ['nullable', 'integer', 'min:1950', 'max:2100'],
+            'vehicle_specs.mileage' => ['nullable', 'integer', 'min:0', 'max:5000000'],
+            'vehicle_specs.fuel' => ['nullable', Rule::in(['essence', 'diesel', 'hybride', 'electrique', 'gpl'])],
+            'vehicle_specs.transmission' => ['nullable', Rule::in(['manuelle', 'automatique'])],
+            'vehicle_specs.color' => ['nullable', 'string', 'max:60'],
+            'vehicle_specs.doors' => ['nullable', 'integer', 'min:2', 'max:6'],
+            'vehicle_specs.city' => ['nullable', 'string', 'max:120'],
+            'vehicle_specs.vin' => ['nullable', 'string', 'max:40'],
+            'vehicle_specs.negotiable' => ['nullable', 'boolean'],
+            'vehicle_specs.papers_ok' => ['nullable', 'boolean'],
+            'condition' => ['required', Rule::in(['neuf', 'occasion', 'adaptable'])],
+            'price' => ['required', 'integer', 'min:100'],
+            'stock_quantity' => ['required', 'integer', 'min:0'],
+            'country_code' => ['required', 'string', 'size:2'],
+            'description' => ['nullable', 'string', 'max:3000'],
+            'is_published' => ['nullable', 'boolean'],
+            'remove_image_indices' => ['nullable', 'array'],
+            'remove_image_indices.*' => ['integer', 'min:0'],
+            'images' => ['nullable', 'array'],
+            'images.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+        ]);
+
+        $categoryId = $data['category_id'] ?? $product->category_id;
+        if (empty($categoryId) && $listingType === Product::TYPE_VEHICLE) {
+            $categoryId = $this->ensureVehicleCategoryExists()->id;
+        } elseif (empty($categoryId) && ! empty($data['new_category_name'])) {
+            $slug = Str::slug($data['new_category_name']);
+            $cat = Category::availableForTenant($tenantId)->where('slug', $slug)->first();
+            if (! $cat) {
+                $cat = Category::create([
+                    'tenant_id' => $tenantId,
+                    'name' => trim($data['new_category_name']),
+                    'slug' => $slug.'-'.Str::lower(Str::random(4)),
+                    'icon' => 'bi-gear-wide-connected',
+                    'is_active' => true,
+                ]);
+            }
+            $categoryId = $cat->id;
+        }
+
+        $subCategoryId = $data['sub_category_id'] ?? null;
+        if (empty($subCategoryId) && ! empty($data['new_sub_category_name'])) {
+            $subSlug = Str::slug($data['new_sub_category_name']);
+            $sub = SubCategory::availableForTenant($tenantId)
+                ->where('category_id', $categoryId)
+                ->where('slug', $subSlug)
+                ->first();
+            if (! $sub) {
+                $sub = SubCategory::create([
+                    'tenant_id' => $tenantId,
+                    'category_id' => $categoryId,
+                    'name' => trim($data['new_sub_category_name']),
+                    'slug' => $subSlug.'-'.Str::lower(Str::random(4)),
+                    'is_active' => true,
+                ]);
+            }
+            $subCategoryId = $sub->id;
+        }
+
+        $removeIndices = array_map('intval', $data['remove_image_indices'] ?? []);
+        $existingImages = is_array($product->images) ? $product->images : [];
+        $keptImages = [];
+        foreach ($existingImages as $idx => $path) {
+            if (! in_array((int) $idx, $removeIndices, true)) {
+                $keptImages[] = $path;
+            }
+        }
+
+        $allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        foreach ($request->file('images', []) as $file) {
+            if ($file instanceof UploadedFile) {
+                $realMime = $finfo->file($file->getRealPath()) ?: '';
+                if (! in_array($realMime, $allowedMimes, true)) {
+                    return back()->withErrors(['images' => 'Format d\'image non autorisé. Formats acceptés : JPEG, PNG, WebP.']);
+                }
+                $keptImages[] = Storage::disk('local')->putFile("marketplace/{$tenantId}", $file);
+            }
+        }
+
+        $cleanDescription = ! empty($data['description'])
+            ? trim(strip_tags($data['description']))
+            : null;
+
+        $vehicleSpecs = $listingType === Product::TYPE_VEHICLE
+            ? $this->sanitizeVehicleSpecs($data['vehicle_specs'] ?? [], $data)
+            : null;
+
+        $product->update([
+            'category_id' => $categoryId,
+            'sub_category_id' => $subCategoryId ?: null,
+            'listing_type' => $listingType,
+            'title' => $data['title'],
+            'sku' => $data['sku'] ?? null,
+            'brand' => $listingType === Product::TYPE_VEHICLE ? ($data['vehicle_brand'] ?? $data['brand'] ?? null) : ($data['brand'] ?? null),
+            'vehicle_compatibility' => $data['vehicle_compatibility'] ?? null,
+            'vehicle_brand' => $data['vehicle_brand'] ?? null,
+            'vehicle_model' => $data['vehicle_model'] ?? null,
+            'vehicle_year_from' => $listingType === Product::TYPE_VEHICLE ? ($vehicleSpecs['year'] ?? $data['vehicle_year_from'] ?? null) : ($data['vehicle_year_from'] ?? null),
+            'vehicle_year_to' => $data['vehicle_year_to'] ?? null,
+            'vehicle_specs' => $vehicleSpecs,
+            'condition' => $data['condition'],
+            'price' => $data['price'],
+            'stock_quantity' => $data['stock_quantity'],
+            'country_code' => strtoupper($data['country_code']),
+            'description' => $cleanDescription,
+            'images' => array_values($keptImages),
+            'is_published' => array_key_exists('is_published', $data) ? (bool) $data['is_published'] : $product->is_published,
+        ]);
+
+        AuditLog::record('marketplace.product_updated', subject: $product, actor: $request->user('web'), tenantId: $tenantId, request: $request);
+
+        return redirect()->route('tenant.marketplace.products')
+            ->with('success', "Annonce « {$product->title} » mise à jour avec succès.");
+    }
+
+    public function markAsSold(Product $product): RedirectResponse
+    {
+        $product->update([
+            'stock_quantity' => 0,
+            'is_published' => false,
+        ]);
+
+        return back()->with('success', "Annonce « {$product->title} » marquée comme vendue.");
+    }
+
+    /**
+     * @param  array<string, mixed>  $rawSpecs
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function sanitizeVehicleSpecs(array $rawSpecs, array $data): array
+    {
+        return [
+            'year' => ! empty($rawSpecs['year']) ? (int) $rawSpecs['year'] : (! empty($data['vehicle_year_from']) ? (int) $data['vehicle_year_from'] : null),
+            'mileage' => isset($rawSpecs['mileage']) && $rawSpecs['mileage'] !== '' ? (int) $rawSpecs['mileage'] : null,
+            'fuel' => $rawSpecs['fuel'] ?? 'essence',
+            'transmission' => $rawSpecs['transmission'] ?? 'manuelle',
+            'color' => ! empty($rawSpecs['color']) ? trim(strip_tags((string) $rawSpecs['color'])) : null,
+            'doors' => ! empty($rawSpecs['doors']) ? (int) $rawSpecs['doors'] : 5,
+            'city' => ! empty($rawSpecs['city']) ? trim(strip_tags((string) $rawSpecs['city'])) : null,
+            'vin' => ! empty($rawSpecs['vin']) ? strtoupper(trim(strip_tags((string) $rawSpecs['vin']))) : null,
+            'negotiable' => ! empty($rawSpecs['negotiable']),
+            'papers_ok' => array_key_exists('papers_ok', $rawSpecs) ? (bool) $rawSpecs['papers_ok'] : true,
+        ];
     }
 
     public function toggleProduct(Product $product): RedirectResponse

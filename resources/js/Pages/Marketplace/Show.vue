@@ -28,6 +28,21 @@ const reviewForm = useForm({
     website: '',
 });
 
+const visitForm = useForm({
+    buyer_name: '',
+    buyer_phone: '',
+    message: '',
+});
+
+function submitVehicleVisit() {
+    visitForm.post(`/marketplace/produit/${props.product.slug || props.product.id}/demander-visite`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            visitForm.reset('message');
+        },
+    });
+}
+
 const isInCart = computed(() => (cart.value.items || []).some((i) => Number(i.id) === Number(props.product.id)));
 
 async function handleAdd(goToCheckout = false, increment = false) {
@@ -140,10 +155,84 @@ function fmt(n) {
                             </div>
                         </div>
 
+                        <div v-if="product.listing_type === 'vehicle'" class="p-3 rounded-4 bg-light border mb-3">
+                            <div class="fw-bold small text-success mb-2">
+                                <i class="bi bi-car-front-fill me-1"></i>Fiche technique du véhicule
+                            </div>
+                            <div class="row g-2 small">
+                                <div v-if="product.vehicle_brand" class="col-6 col-sm-4"><span class="text-muted">Marque :</span> <strong>{{ product.vehicle_brand }}</strong></div>
+                                <div v-if="product.vehicle_model" class="col-6 col-sm-4"><span class="text-muted">Modèle :</span> <strong>{{ product.vehicle_model }}</strong></div>
+                                <div v-if="product.vehicle_specs?.year" class="col-6 col-sm-4"><span class="text-muted">Année :</span> <strong>{{ product.vehicle_specs.year }}</strong></div>
+                                <div v-if="product.vehicle_specs?.mileage !== null && product.vehicle_specs?.mileage !== undefined" class="col-6 col-sm-4"><span class="text-muted">Kilométrage :</span> <strong>{{ new Intl.NumberFormat('fr-FR').format(product.vehicle_specs.mileage) }} km</strong></div>
+                                <div v-if="product.vehicle_specs?.fuel" class="col-6 col-sm-4"><span class="text-muted">Carburant :</span> <strong class="text-capitalize">{{ product.vehicle_specs.fuel }}</strong></div>
+                                <div v-if="product.vehicle_specs?.transmission" class="col-6 col-sm-4"><span class="text-muted">Boîte :</span> <strong class="text-capitalize">{{ product.vehicle_specs.transmission }}</strong></div>
+                                <div v-if="product.vehicle_specs?.color" class="col-6 col-sm-4"><span class="text-muted">Couleur :</span> <strong>{{ product.vehicle_specs.color }}</strong></div>
+                                <div v-if="product.vehicle_specs?.doors" class="col-6 col-sm-4"><span class="text-muted">Portes :</span> <strong>{{ product.vehicle_specs.doors }}</strong></div>
+                                <div v-if="product.vehicle_specs?.city" class="col-6 col-sm-4"><span class="text-muted">Ville :</span> <strong>{{ product.vehicle_specs.city }}</strong></div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 mt-2 pt-2 border-top">
+                                <span v-if="product.vehicle_specs?.negotiable" class="badge bg-success-subtle text-success border border-success-subtle">
+                                    <i class="bi bi-tag-fill me-1"></i>Prix négociable
+                                </span>
+                                <span v-if="product.vehicle_specs?.papers_ok" class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                                    <i class="bi bi-patch-check-fill me-1"></i>Dédouané &amp; papiers à jour
+                                </span>
+                                <Link
+                                    v-if="product.vehicle_specs?.vin"
+                                    :href="`/verifier-vehicule?q=${encodeURIComponent(product.vehicle_specs.vin)}`"
+                                    class="badge bg-dark text-white text-decoration-none px-2 py-1"
+                                >
+                                    <i class="bi bi-shield-check me-1 text-info"></i>Vérifier l'historique (MboaCar Check)
+                                </Link>
+                            </div>
+                        </div>
+
                         <div v-if="product.description" class="text-muted small mb-4" style="white-space: pre-line;">{{ product.description }}</div>
 
                         <div class="mt-auto">
-                            <div class="row g-2 align-items-center">
+                            <!-- Actions dédiées pour une VOITURE à vendre -->
+                            <div v-if="product.listing_type === 'vehicle'" class="vstack gap-2">
+                                <div class="d-flex flex-wrap gap-2">
+                                    <a
+                                        v-if="product.seller?.phone"
+                                        :href="`https://wa.me/${String(product.seller.phone).replace(/\D+/g, '')}?text=${encodeURIComponent(`Bonjour ${product.seller.name}, je suis intéressé(e) par votre véhicule « ${product.title} » affiché à ${new Intl.NumberFormat('fr-FR').format(product.price)} FCFA sur MboaCar.`)}`"
+                                        target="_blank"
+                                        rel="noopener"
+                                        class="btn btn-success flex-grow-1 fw-semibold py-2"
+                                    >
+                                        <i class="bi bi-whatsapp me-2"></i>Contacter sur WhatsApp
+                                    </a>
+                                    <a
+                                        v-if="product.seller?.phone"
+                                        :href="`tel:${product.seller.phone}`"
+                                        class="btn btn-outline-dark fw-semibold py-2 px-3"
+                                    >
+                                        <i class="bi bi-telephone-fill me-1"></i>Appeler
+                                    </a>
+                                </div>
+                                <form class="p-3 rounded-3 bg-light border mt-1" @submit.prevent="submitVehicleVisit">
+                                    <div class="fw-bold small mb-2"><i class="bi bi-calendar-check text-primary me-1"></i>Demander une visite / essai du véhicule</div>
+                                    <div class="row g-2">
+                                        <div class="col-sm-6">
+                                            <input v-model="visitForm.buyer_name" type="text" class="form-control form-control-sm" placeholder="Votre nom *" required />
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <input v-model="visitForm.buyer_phone" type="text" class="form-control form-control-sm" placeholder="Téléphone / WhatsApp *" required />
+                                        </div>
+                                        <div class="col-12">
+                                            <input v-model="visitForm.message" type="text" class="form-control form-control-sm" placeholder="Jour souhaité ou question (optionnel)..." />
+                                        </div>
+                                        <div class="col-12">
+                                            <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold" :disabled="visitForm.processing">
+                                                <i class="bi bi-send me-1"></i>Envoyer ma demande de visite au vendeur
+                                            </button>
+                                        </div>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- Actions panier classiques pour les PIÈCES DÉTACHÉES -->
+                            <div v-else class="row g-2 align-items-center">
                                 <div class="col-4 col-sm-3">
                                     <input
                                         v-model.number="quantity"

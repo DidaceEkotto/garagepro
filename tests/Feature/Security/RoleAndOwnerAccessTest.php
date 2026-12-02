@@ -483,4 +483,111 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertSame(\App\Models\RoadsideSosRequest::STATUS_CANCELLED, $openSos->status);
         $this->assertNotNull($openSos->cancelled_at);
     }
+
+    public function test_marketplace_vehicle_create_edit_pages_public_filter_visit_and_sold(): void
+    {
+        [$tenant, $owner] = $this->createGarageTeam();
+        $base = 'http://garage-perm-pro.mboacar.com';
+
+        // 1. Page dédiée Create (voiture)
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/marketplace-gestion/produits/creer?type=vehicle")
+            ->assertOk();
+
+        // 2. Création d'une voiture à vendre (auto-catégorie Véhicules & Voitures)
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/marketplace-gestion/produits", [
+                'listing_type' => 'vehicle',
+                'title' => 'Toyota RAV4 2020 Automatique Essence',
+                'vehicle_brand' => 'Toyota',
+                'vehicle_model' => 'RAV4',
+                'condition' => 'occasion',
+                'price' => 11500000,
+                'stock_quantity' => 1,
+                'country_code' => 'CM',
+                'description' => 'Véhicule très propre, entretien suivi au garage.',
+                'vehicle_specs' => [
+                    'year' => 2020,
+                    'mileage' => 62000,
+                    'fuel' => 'essence',
+                    'transmission' => 'automatique',
+                    'color' => 'Gris métallisé',
+                    'doors' => 5,
+                    'city' => 'Douala',
+                    'vin' => 'JTMB1RFV5LD012345',
+                    'negotiable' => true,
+                    'papers_ok' => true,
+                ],
+            ])
+            ->assertRedirect("{$base}/marketplace-gestion/produits");
+
+        $vehicleProduct = \App\Models\Product::withoutTenantScope()
+            ->where('tenant_id', $tenant->id)
+            ->where('listing_type', 'vehicle')
+            ->firstOrFail();
+
+        $this->assertSame(11500000, $vehicleProduct->price);
+        $this->assertSame(2020, $vehicleProduct->vehicle_specs['year']);
+        $this->assertSame(62000, $vehicleProduct->vehicle_specs['mileage']);
+
+        // 3. Page dédiée Edit + mise à jour
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/marketplace-gestion/produits/{$vehicleProduct->id}/modifier")
+            ->assertOk();
+
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/marketplace-gestion/produits/{$vehicleProduct->id}", [
+                'listing_type' => 'vehicle',
+                'category_id' => $vehicleProduct->category_id,
+                'title' => 'Toyota RAV4 2020 Automatique — Prix réduit',
+                'vehicle_brand' => 'Toyota',
+                'vehicle_model' => 'RAV4',
+                'condition' => 'occasion',
+                'price' => 10900000,
+                'stock_quantity' => 1,
+                'country_code' => 'CM',
+                'vehicle_specs' => [
+                    'year' => 2020,
+                    'mileage' => 62500,
+                    'fuel' => 'essence',
+                    'transmission' => 'automatique',
+                    'city' => 'Douala',
+                    'negotiable' => true,
+                    'papers_ok' => true,
+                ],
+            ])
+            ->assertRedirect("{$base}/marketplace-gestion/produits");
+
+        $vehicleProduct->refresh();
+        $this->assertSame(10900000, $vehicleProduct->price);
+
+        // 4. Marketplace public filtre Voitures + fiche détail + demande de visite
+        $this->get('/marketplace?listing_type=vehicle')
+            ->assertOk()
+            ->assertSee('Toyota RAV4 2020 Automatique');
+
+        $this->get("/marketplace/produit/{$vehicleProduct->slug}")
+            ->assertOk()
+            ->assertSee('Toyota RAV4 2020 Automatique');
+
+        $this->post("/marketplace/produit/{$vehicleProduct->slug}/demander-visite", [
+            'buyer_name' => 'Marc Acheteur',
+            'buyer_phone' => '+237699887766',
+            'message' => 'Disponible samedi matin pour un essai ?',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('platform_messages', [
+            'tenant_id' => $tenant->id,
+            'subject' => "Demande de visite véhicule : {$vehicleProduct->title}",
+        ]);
+
+        // 5. Marquer comme vendu
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/marketplace-gestion/produits/{$vehicleProduct->id}/vendu")
+            ->assertRedirect();
+
+        $vehicleProduct->refresh();
+        $this->assertSame(0, $vehicleProduct->stock_quantity);
+        $this->assertFalse($vehicleProduct->is_published);
+    }
 }

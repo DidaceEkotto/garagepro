@@ -43,13 +43,21 @@ class MarketplaceController extends Controller
         $vehicleBrand = trim((string) $request->query('vehicle_brand', ''));
         $vehicleModel = trim((string) $request->query('vehicle_model', ''));
         $vehicleYear = $request->query('vehicle_year');
+        $listingType = (string) $request->query('listing_type', '');
         $sort = $request->query('sort', 'recent');
 
         $query = Product::withoutTenantScope()
-            ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
+            ->with(['category', 'subCategory', 'tenant:id,name,city,country,phone,slug', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
             ->where('is_published', true)
+            ->when(in_array($listingType, [Product::TYPE_PART, Product::TYPE_VEHICLE], true), function ($q) use ($listingType) {
+                if ($listingType === Product::TYPE_PART) {
+                    $q->where(fn ($sub) => $sub->where('listing_type', Product::TYPE_PART)->orWhereNull('listing_type'));
+                } else {
+                    $q->where('listing_type', Product::TYPE_VEHICLE);
+                }
+            })
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($sub) use ($search) {
                     $sub->where('title', 'like', "%{$search}%")
@@ -166,6 +174,7 @@ class MarketplaceController extends Controller
                 'vehicle_brand' => $vehicleBrand,
                 'vehicle_model' => $vehicleModel,
                 'vehicle_year' => $vehicleYear ?: '',
+                'listing_type' => $listingType,
                 'sort' => $sort,
             ],
         ]);
@@ -330,7 +339,7 @@ class MarketplaceController extends Controller
     public function show(string $product): Response|RedirectResponse
     {
         $item = Product::withoutTenantScope()
-            ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
+            ->with(['category', 'subCategory', 'tenant:id,name,city,country,phone,slug', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
             ->where('is_published', true)
@@ -934,11 +943,16 @@ class MarketplaceController extends Controller
 
         return [
             'id' => $p->id,
+            'listing_type' => $p->listing_type ?: Product::TYPE_PART,
             'title' => $p->title,
             'slug' => $p->slug,
             'sku' => $p->sku,
             'brand' => $p->brand,
             'vehicle_compatibility' => $p->vehicle_compatibility,
+            'vehicle_brand' => $p->vehicle_brand,
+            'vehicle_model' => $p->vehicle_model,
+            'vehicle_year_from' => $p->vehicle_year_from,
+            'vehicle_specs' => $p->vehicle_specs ?? [],
             'condition' => $p->condition,
             'price' => $p->price,
             'stock_quantity' => $p->stock_quantity,
@@ -958,6 +972,8 @@ class MarketplaceController extends Controller
                 'id' => $p->tenant->id,
                 'name' => $p->tenant->name,
                 'city' => $p->tenant->city,
+                'phone' => $p->tenant->phone ?? null,
+                'slug' => $p->tenant->slug ?? null,
             ] : null,
             'description' => $p->description,
             'image_urls' => $urls,
@@ -966,5 +982,45 @@ class MarketplaceController extends Controller
             'rating_avg' => round((float) ($p->reviews_avg_rating ?? 0), 1),
             'reviews_count' => (int) ($p->reviews_count ?? 0),
         ];
+    }
+
+    public function requestVehicleVisit(Request $request, string $product): RedirectResponse
+    {
+        $item = Product::withoutTenantScope()
+            ->with('tenant:id,name,phone')
+            ->where('is_published', true)
+            ->where('slug', $product)
+            ->firstOrFail();
+
+        $data = $request->validate([
+            'buyer_name' => ['required', 'string', 'min:2', 'max:120'],
+            'buyer_phone' => ['required', 'string', 'min:6', 'max:40'],
+            'message' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $msgText = trim((string) ($data['message'] ?? '')) ?: 'Je suis intéressé(e) par ce véhicule et souhaite organiser une visite / essai.';
+
+        \App\Models\PlatformMessage::create([
+            'tenant_id' => $item->tenant_id,
+            'sender_type' => \App\Models\PlatformMessage::TYPE_ADMIN,
+            'sender_name' => $data['buyer_name'].' (Acheteur Marketplace)',
+            'recipient_type' => \App\Models\PlatformMessage::TYPE_TENANT,
+            'subject' => "Demande de visite véhicule : {$item->title}",
+            'body' => "Acheteur : {$data['buyer_name']}\nTéléphone : {$data['buyer_phone']}\nPrix affiché : ".number_format((int) $item->price, 0, ',', ' ')." FCFA\n\nMessage : {$msgText}",
+            'is_read' => false,
+        ]);
+
+        if ($item->tenant?->phone) {
+            try {
+                app(\App\Services\GreenApiService::class)->sendMessage(
+                    $item->tenant->phone,
+                    "🚗 *Nouvelle demande d'achat / visite véhicule*\nAnnonce : *{$item->title}*\nAcheteur : {$data['buyer_name']} ({$data['buyer_phone']})\nMessage : {$msgText}"
+                );
+            } catch (\Throwable) {
+                // Non bloquant
+            }
+        }
+
+        return back()->with('success', 'Votre demande de visite a été envoyée au vendeur ! Il vous recontactera très vite.');
     }
 }

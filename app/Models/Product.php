@@ -11,12 +11,16 @@ class Product extends Model
 {
     use BelongsToTenant;
 
+    public const TYPE_PART = 'part';
+    public const TYPE_VEHICLE = 'vehicle';
+
     protected $table = 'marketplace_products';
 
     protected $fillable = [
         'tenant_id',
         'category_id',
         'sub_category_id',
+        'listing_type',
         'title',
         'slug',
         'sku',
@@ -26,6 +30,7 @@ class Product extends Model
         'vehicle_model',
         'vehicle_year_from',
         'vehicle_year_to',
+        'vehicle_specs',
         'condition',
         'price',
         'stock_quantity',
@@ -42,9 +47,15 @@ class Product extends Model
             'price' => 'integer',
             'stock_quantity' => 'integer',
             'images' => 'array',
+            'vehicle_specs' => 'array',
             'is_published' => 'boolean',
             'views_count' => 'integer',
         ];
+    }
+
+    public function isVehicle(): bool
+    {
+        return ($this->listing_type ?? self::TYPE_PART) === self::TYPE_VEHICLE;
     }
 
     public function category(): BelongsTo
