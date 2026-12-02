@@ -439,7 +439,7 @@ class AdminTenantHistoryController extends Controller
             ->when($since, fn ($q) => $q->where('created_at', '>=', $since))
             ->latest('created_at')
             ->take(40)
-            ->get(['id', 'label', 'amount', 'category', 'created_at']);
+            ->get(['id', 'description', 'amount', 'category', 'created_by', 'created_at']);
 
         foreach ($expenses as $exp) {
             $events->push([
@@ -448,8 +448,8 @@ class AdminTenantHistoryController extends Controller
                 'category_label' => 'Factures & Devis',
                 'badge_class' => 'bg-info text-dark',
                 'icon' => 'bi-cash-stack',
-                'actor' => $tenant->name,
-                'title' => 'Dépense enregistrée : '.($exp->label ?: 'Charge atelier'),
+                'actor' => $exp->created_by ? ($userNames[$exp->created_by] ?? $tenant->name) : $tenant->name,
+                'title' => 'Dépense enregistrée : '.($exp->description ?: 'Charge atelier'),
                 'details' => number_format((int) $exp->amount, 0, ',', ' ').' FCFA'.($exp->category ? " · {$exp->category}" : ''),
                 'ip' => null,
             ]);

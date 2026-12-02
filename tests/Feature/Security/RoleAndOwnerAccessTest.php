@@ -796,6 +796,16 @@ class RoleAndOwnerAccessTest extends TestCase
             'is_published' => true,
         ]);
 
+        \App\Models\Expense::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'created_by' => $owner->id,
+            'category' => 'outillage',
+            'description' => 'Achat clé dynamométrique',
+            'amount' => 45000,
+            'expense_date' => now()->toDateString(),
+        ]);
+
         // 1. Invité bloqué
         $this->get("/admin/garages/{$tenant->id}/historique")
             ->assertRedirect('/admin/login');
@@ -808,6 +818,7 @@ class RoleAndOwnerAccessTest extends TestCase
             ->assertSee('Actualiser')
             ->assertSee('Client Historique Test')
             ->assertSee('Toyota Corolla 2021 Historique')
+            ->assertSee('Achat clé dynamométrique')
             ->assertSee('Connexion réussie');
 
         // 3. Onglet Équipe du garage
