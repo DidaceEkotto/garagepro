@@ -355,7 +355,7 @@ class PlatformDashboard extends Component
         $tenant->update(['status' => Tenant::STATUS_SUSPENDED]);
 
         AuditLog::record('admin.tenant_suspended', subject: $tenant, actor: Auth::guard('admin')->user(), tenantId: $tenant->id);
-        $this->feedbackMessage = "Tenant {$tenant->name} suspendu.";
+        $this->feedbackMessage = "Établissement « {$tenant->name} » suspendu : il n'apparaît plus sur le site public (ni SOS ni Marketplace) et tous ses comptes professionnels sont bloqués.";
     }
 
     public function reactivateTenant(int $tenantId): void
@@ -366,7 +366,7 @@ class PlatformDashboard extends Component
         $tenant->update(['status' => Tenant::STATUS_ACTIVE]);
 
         AuditLog::record('admin.tenant_reactivated', subject: $tenant, actor: Auth::guard('admin')->user(), tenantId: $tenant->id);
-        $this->feedbackMessage = "Tenant {$tenant->name} réactivé.";
+        $this->feedbackMessage = "Établissement « {$tenant->name} » réactivé.";
     }
 
     public function extendTrial(int $tenantId, int $days = 7): void
@@ -749,7 +749,7 @@ class PlatformDashboard extends Component
 
         $price = PlatformSetting::subscriptionPrice();
         $greenApi = app(GreenApiService::class);
-        $allTenants = Tenant::with(['users' => fn ($q) => $q->withoutGlobalScope('tenant')->orderBy('id')])->get();
+        $allTenants = Tenant::withoutDemo()->with(['users' => fn ($q) => $q->withoutGlobalScope('tenant')->orderBy('id')])->get();
 
         $emailCount = 0;
         $waCount = 0;
@@ -1606,8 +1606,8 @@ class PlatformDashboard extends Component
 
     public function render()
     {
-        // Charge TOUS les établissements (garages, centres techniques, assurances auto) sans limite arbitraire
-        $allTenants = Tenant::query()
+        // Charge TOUS les vrais établissements (garages, centres techniques, assurances auto), hors sandbox démo
+        $allTenants = Tenant::withoutDemo()
             ->with(['users' => fn ($q) => $q->withoutGlobalScope('tenant')->orderBy('id')])
             ->latest('id')
             ->get();

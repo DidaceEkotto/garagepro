@@ -17,13 +17,31 @@ class DemoController extends Controller
 {
     public function enter(Request $request): RedirectResponse
     {
-        Artisan::call('db:seed', ['--class' => DemoSeeder::class, '--force' => true]);
+        $tenant = Tenant::where('slug', Tenant::DEMO_SLUG)->first();
+        $user = $tenant
+            ? User::withoutTenantScope()
+                ->where('tenant_id', $tenant->id)
+                ->where('email', 'gerant-demo@garagepro.app')
+                ->first()
+            : null;
 
-        $tenant = Tenant::where('slug', 'demo-douala')->firstOrFail();
-        $user = User::withoutTenantScope()
-            ->where('tenant_id', $tenant->id)
-            ->where('email', 'gerant-demo@garagepro.app')
-            ->firstOrFail();
+        if (! $tenant || ! $user) {
+            Artisan::call('db:seed', ['--class' => DemoSeeder::class, '--force' => true]);
+
+            $tenant = Tenant::where('slug', Tenant::DEMO_SLUG)->firstOrFail();
+            $user = User::withoutTenantScope()
+                ->where('tenant_id', $tenant->id)
+                ->where('email', 'gerant-demo@garagepro.app')
+                ->firstOrFail();
+        }
+
+        // Garantit que la sandbox démo reste strictement invisible sur le site public et SOS
+        if ($tenant->b2b_directory_visible || $tenant->sos_enabled) {
+            $tenant->update([
+                'b2b_directory_visible' => false,
+                'sos_enabled' => false,
+            ]);
+        }
 
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
@@ -35,7 +53,7 @@ class DemoController extends Controller
 
     public function reset(Request $request): RedirectResponse
     {
-        $tenant = Tenant::where('slug', 'demo-douala')->first();
+        $tenant = Tenant::where('slug', Tenant::DEMO_SLUG)->first();
         if ($tenant) {
             $tenant->forceDelete();
         }

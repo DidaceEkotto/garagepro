@@ -562,6 +562,12 @@ class TenantRegistrationController extends Controller
         }
 
         $user = User::withoutTenantScope()->findOrFail($record->user_id);
+        $tenant = Tenant::find($record->tenant_id);
+        if ($tenant && $tenant->status === Tenant::STATUS_SUSPENDED) {
+            return redirect()->route('tenant.login')->withErrors([
+                'email' => 'Votre établissement a été suspendu par l\'administration. Aucune connexion n\'est possible pour ce compte et ses sous-comptes.',
+            ]);
+        }
 
         Auth::guard('web')->login($user, true);
         $request->session()->regenerate();

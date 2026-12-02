@@ -36,12 +36,14 @@ class DemoSeeder extends Seeder
         AccountingService $accounting
     ): void {
         $tenant = Tenant::firstOrCreate(
-            ['slug' => 'demo-douala'],
+            ['slug' => Tenant::DEMO_SLUG],
             [
                 'name' => 'Garage Excellence Douala (Démo)',
                 'email' => 'demo@garagepro.app',
                 'city' => 'Douala',
                 'status' => Tenant::STATUS_TRIALING,
+                'b2b_directory_visible' => false,
+                'sos_enabled' => false,
                 'trial_ends_at' => now()->addDays(7),
             ]
         );

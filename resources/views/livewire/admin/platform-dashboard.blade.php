@@ -610,9 +610,24 @@
                                                 <i class="bi bi-award-fill text-warning me-1"></i>Jours / Ambassadeur
                                             </button>
                                             @if($t->status === 'suspended')
-                                                <button type="button" wire:click="reactivateTenant({{ $t->id }})" class="btn btn-outline-success btn-sm py-0 px-2">Réactiver</button>
+                                                <button
+                                                    type="button"
+                                                    wire:click="reactivateTenant({{ $t->id }})"
+                                                    class="btn btn-success btn-sm py-0 px-2 fw-semibold"
+                                                    title="Réactiver l'établissement et rétablir l'accès de ses comptes"
+                                                >
+                                                    <i class="bi bi-check-circle me-1"></i>Réactiver
+                                                </button>
                                             @else
-                                                <button type="button" wire:click="suspendTenant({{ $t->id }})" class="btn btn-outline-danger btn-sm py-0 px-2">Suspendre</button>
+                                                <button
+                                                    type="button"
+                                                    wire:click="suspendTenant({{ $t->id }})"
+                                                    wire:confirm="Suspendre « {{ $t->name }} » ? L'établissement ne sera PAS supprimé, mais il disparaîtra immédiatement du site (annuaire, SOS, Marketplace) et aucun de ses comptes pro ne pourra se connecter."
+                                                    class="btn btn-outline-danger btn-sm py-0 px-2 fw-semibold"
+                                                    title="Suspendre sans supprimer (masque du site/SOS/Marketplace et bloque les connexions)"
+                                                >
+                                                    <i class="bi bi-pause-circle me-1"></i>Suspendre
+                                                </button>
                                             @endif
                                             <button type="button" wire:click="impersonateTenant({{ $t->id }})" class="btn btn-dark btn-sm py-0 px-2">Support</button>
                                         </div>

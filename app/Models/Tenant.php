@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,6 +14,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Tenant extends Model
 {
     use HasFactory, SoftDeletes;
+
+    public const DEMO_SLUG = 'demo-douala';
 
     public const TYPE_GARAGE = 'garage';
     public const TYPE_TECHNICAL_CENTER = 'centre_technique';
@@ -78,6 +81,22 @@ class Tenant extends Model
             'settings' => 'array',
             'showcase_photos' => 'array',
         ];
+    }
+
+    public function isDemo(): bool
+    {
+        return $this->slug === self::DEMO_SLUG;
+    }
+
+    public function scopeWithoutDemo(Builder $query): Builder
+    {
+        return $query->where('slug', '!=', self::DEMO_SLUG);
+    }
+
+    public function scopePubliclyVisible(Builder $query): Builder
+    {
+        return $query->withoutDemo()
+            ->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_TRIALING]);
     }
 
     public function agencies(): HasMany

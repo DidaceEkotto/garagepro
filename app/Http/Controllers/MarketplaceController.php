@@ -47,6 +47,7 @@ class MarketplaceController extends Controller
         $sort = $request->query('sort', 'recent');
 
         $query = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['category', 'subCategory', 'tenant:id,name,city,country,phone,slug', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
@@ -111,6 +112,7 @@ class MarketplaceController extends Controller
         $hasActiveFilters = $search !== '' || $categoryId || $subCategoryId || $countryCode || $condition || $vehicleBrand !== '' || $vehicleModel !== '' || ($vehicleYear !== null && $vehicleYear !== '');
 
         $bestSellers = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
@@ -125,6 +127,7 @@ class MarketplaceController extends Controller
             ->values();
 
         $newProducts = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
@@ -189,6 +192,7 @@ class MarketplaceController extends Controller
         $countryCode = $request->query('country');
 
         $products = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
             ->withSum('orderItems as sold_quantity', 'quantity')
             ->where('is_published', true)
@@ -242,6 +246,7 @@ class MarketplaceController extends Controller
         $sort = $request->query('sort', 'recent');
 
         $baseQuery = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->where('is_published', true)
             ->where('category_id', $category->id)
             ->when($subCategory, fn ($q) => $q->where('sub_category_id', $subCategory->id));
@@ -307,6 +312,7 @@ class MarketplaceController extends Controller
         $tenantId = $tenantContext->id();
 
         $items = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['tenant:id,name,city,phone'])
             ->where('is_published', true)
             ->where('stock_quantity', '>', 0)
@@ -339,6 +345,7 @@ class MarketplaceController extends Controller
     public function show(string $product): Response|RedirectResponse
     {
         $item = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['category', 'subCategory', 'tenant:id,name,city,country,phone,slug', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
@@ -348,6 +355,7 @@ class MarketplaceController extends Controller
 
         if (! $item && ctype_digit($product)) {
             $byId = Product::withoutTenantScope()
+                ->fromPublicTenant()
                 ->where('is_published', true)
                 ->find((int) $product);
             if ($byId) {
@@ -383,6 +391,7 @@ class MarketplaceController extends Controller
         }
 
         $related = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['category', 'tenant:id,name,city', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
@@ -405,6 +414,7 @@ class MarketplaceController extends Controller
     public function storeReview(Request $request, string $product): RedirectResponse
     {
         $item = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->where('is_published', true)
             ->where('slug', $product)
             ->firstOrFail();
@@ -501,6 +511,7 @@ class MarketplaceController extends Controller
         }
 
         $items = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['category', 'tenant:id,name,city', 'country:code,name'])
             ->where('is_published', true)
             ->where(function ($sub) use ($q) {
@@ -529,6 +540,7 @@ class MarketplaceController extends Controller
 
         if (! empty($cart)) {
             $products = Product::withoutTenantScope()
+                ->fromPublicTenant()
                 ->with(['tenant:id,name', 'country:code,name'])
                 ->whereIn('id', array_keys($cart))
                 ->where('is_published', true)
@@ -565,6 +577,7 @@ class MarketplaceController extends Controller
 
         $result = DB::transaction(function () use ($product, $qty, $increment, &$cart) {
             $item = Product::withoutTenantScope()
+                ->fromPublicTenant()
                 ->where('is_published', true)
                 ->lockForUpdate()
                 ->findOrFail($product);
@@ -716,6 +729,7 @@ class MarketplaceController extends Controller
         }
 
         $products = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with(['tenant:id,name', 'country:code,name'])
             ->whereIn('id', array_keys($cart))
             ->where('is_published', true)
@@ -760,6 +774,7 @@ class MarketplaceController extends Controller
         }
 
         $products = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with('tenant:id,name,city')
             ->whereIn('id', array_keys($cart))
             ->where('is_published', true)
@@ -817,6 +832,7 @@ class MarketplaceController extends Controller
 
         $orderData = DB::transaction(function () use ($cart, $data, $country) {
             $products = Product::withoutTenantScope()
+                ->fromPublicTenant()
                 ->whereIn('id', array_keys($cart))
                 ->where('is_published', true)
                 ->lockForUpdate()
@@ -987,6 +1003,7 @@ class MarketplaceController extends Controller
     public function requestVehicleVisit(Request $request, string $product): RedirectResponse
     {
         $item = Product::withoutTenantScope()
+            ->fromPublicTenant()
             ->with('tenant:id,name,phone')
             ->where('is_published', true)
             ->where('slug', $product)

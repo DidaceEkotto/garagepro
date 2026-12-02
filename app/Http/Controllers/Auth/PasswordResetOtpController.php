@@ -120,6 +120,11 @@ class PasswordResetOtpController extends Controller
         }
 
         $tenant = Tenant::find($user->tenant_id);
+        if ($tenant && $tenant->status === Tenant::STATUS_SUSPENDED) {
+            return back()->withErrors([
+                'email' => 'Votre établissement a été suspendu par l\'administration. Veuillez contacter le support MboaCar.',
+            ]);
+        }
         $garageName = $tenant?->name ?? 'MboaCar';
         $phone = trim((string) ($user->phone ?: ($tenant?->phone ?? '')));
 

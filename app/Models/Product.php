@@ -58,6 +58,14 @@ class Product extends Model
         return ($this->listing_type ?? self::TYPE_PART) === self::TYPE_VEHICLE;
     }
 
+    public function scopeFromPublicTenant(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->whereHas('tenant', function (\Illuminate\Database\Eloquent\Builder $q) {
+            $q->withoutDemo()
+                ->where('status', '!=', Tenant::STATUS_SUSPENDED);
+        });
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class, 'category_id');

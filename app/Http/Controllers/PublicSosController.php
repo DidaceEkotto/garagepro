@@ -57,8 +57,7 @@ class PublicSosController extends Controller
         $page = max(1, (int) ($validated['page'] ?? 1));
         $perPage = (int) ($validated['per_page'] ?? 20);
 
-        $tenants = Tenant::query()
-            ->whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
+        $tenants = Tenant::publiclyVisible()
             ->where('b2b_directory_visible', true)
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
@@ -215,7 +214,7 @@ class PublicSosController extends Controller
         ]);
 
         // Diffusion WhatsApp aux 5 garages SOS les PLUS PROCHES (triés par distance croissante)
-        $candidates = Tenant::whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
+        $candidates = Tenant::publiclyVisible()
             ->where('type', Tenant::TYPE_GARAGE)
             ->where('sos_enabled', true)
             ->whereNotNull('latitude')

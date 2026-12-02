@@ -590,4 +590,137 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertSame(0, $vehicleProduct->stock_quantity);
         $this->assertFalse($vehicleProduct->is_published);
     }
+
+    public function test_demo_sandbox_is_isolated_and_suspended_garage_is_hidden_and_blocked(): void
+    {
+        // 1. Crée un tenant démo + un vrai garage géolocalisé SOS + un produit publié pour chacun
+        $demoTenant = Tenant::create([
+            'name' => 'Garage Excellence Douala (Démo)',
+            'slug' => Tenant::DEMO_SLUG,
+            'email' => 'demo@garagepro.app',
+            'city' => 'Douala',
+            'latitude' => 4.0511,
+            'longitude' => 9.7679,
+            'b2b_directory_visible' => true,
+            'sos_enabled' => true,
+            'status' => Tenant::STATUS_TRIALING,
+            'trial_ends_at' => now()->addDays(7),
+        ]);
+
+        $realTenant = Tenant::create([
+            'name' => 'Garage Suspendable Pro',
+            'slug' => 'garage-suspendable',
+            'email' => 'suspendable@example.com',
+            'city' => 'Douala',
+            'latitude' => 4.0511,
+            'longitude' => 9.7679,
+            'b2b_directory_visible' => true,
+            'sos_enabled' => true,
+            'status' => Tenant::STATUS_ACTIVE,
+            'subscription_ends_at' => now()->addDays(30),
+        ]);
+
+        $agency = Agency::withoutTenantScope()->create([
+            'tenant_id' => $realTenant->id,
+            'name' => 'Agence Principale',
+            'code' => 'AG01',
+            'is_main' => true,
+            'is_active' => true,
+        ]);
+
+        $owner = User::withoutTenantScope()->create([
+            'tenant_id' => $realTenant->id,
+            'default_agency_id' => $agency->id,
+            'name' => 'Patron Suspendable',
+            'email' => 'patron-suspendable@example.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'is_active' => true,
+        ]);
+
+        $staff = User::withoutTenantScope()->create([
+            'tenant_id' => $realTenant->id,
+            'default_agency_id' => $agency->id,
+            'name' => 'Mécanicien Suspendable',
+            'email' => 'staff-suspendable@example.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'is_active' => true,
+        ]);
+
+        $category = \App\Models\Category::create([
+            'tenant_id' => null,
+            'name' => 'Freinage Test',
+            'slug' => 'freinage-test-suspend',
+            'is_active' => true,
+        ]);
+
+        $demoProduct = \App\Models\Product::withoutTenantScope()->create([
+            'tenant_id' => $demoTenant->id,
+            'category_id' => $category->id,
+            'listing_type' => 'part',
+            'title' => 'Produit Démo Invisible',
+            'slug' => 'produit-demo-invisible',
+            'condition' => 'neuf',
+            'price' => 15000,
+            'stock_quantity' => 5,
+            'country_code' => 'CM',
+            'is_published' => true,
+        ]);
+
+        $realProduct = \App\Models\Product::withoutTenantScope()->create([
+            'tenant_id' => $realTenant->id,
+            'category_id' => $category->id,
+            'listing_type' => 'part',
+            'title' => 'Disque Frein Pro Visible',
+            'slug' => 'disque-frein-pro-visible',
+            'condition' => 'neuf',
+            'price' => 35000,
+            'stock_quantity' => 4,
+            'country_code' => 'CM',
+            'is_published' => true,
+        ]);
+
+        // 2. La démo est exclue de Tenant::withoutDemo(), de la vitrine publique, de SOS et du Marketplace
+        $this->assertFalse(Tenant::withoutDemo()->where('id', $demoTenant->id)->exists());
+        $this->assertTrue(Tenant::withoutDemo()->where('id', $realTenant->id)->exists());
+
+        $this->get('/garage/'.Tenant::DEMO_SLUG)->assertNotFound();
+        $this->get("/marketplace/produit/{$demoProduct->slug}")->assertNotFound();
+        $this->get('/marketplace')->assertOk()->assertDontSee('Produit Démo Invisible')->assertSee('Disque Frein Pro Visible');
+
+        $nearbyBefore = $this->getJson('/sos-depannage/proximite?lat=4.0511&lon=9.7679&radius_km=50')
+            ->assertOk()
+            ->json('establishments');
+        $nearbySlugsBefore = collect($nearbyBefore)->pluck('slug')->all();
+        $this->assertNotContains(Tenant::DEMO_SLUG, $nearbySlugsBefore);
+        $this->assertContains('garage-suspendable', $nearbySlugsBefore);
+
+        // 3. Suspension du vrai garage (sans suppression !)
+        $realTenant->update(['status' => Tenant::STATUS_SUSPENDED]);
+        $this->assertDatabaseHas('tenants', ['id' => $realTenant->id, 'status' => Tenant::STATUS_SUSPENDED, 'deleted_at' => null]);
+
+        // Vitrine publique + SOS + Marketplace doivent immédiatement masquer le garage suspendu
+        $this->get('/garage/garage-suspendable')->assertNotFound();
+        $this->get("/marketplace/produit/{$realProduct->slug}")->assertNotFound();
+        $this->get('/marketplace')->assertOk()->assertDontSee('Disque Frein Pro Visible');
+
+        $nearbyAfter = $this->getJson('/sos-depannage/proximite?lat=4.0511&lon=9.7679&radius_km=50')
+            ->assertOk()
+            ->json('establishments');
+        $this->assertNotContains('garage-suspendable', collect($nearbyAfter)->pluck('slug')->all());
+
+        // 4. Aucun compte pro (patron ni sous-compte) ne peut se connecter, avec message d'erreur clair
+        $this->post('/connexion', [
+            'email' => $owner->email,
+            'password' => 'SecretPass123!',
+        ])->assertRedirect()->assertSessionHasErrors('email');
+        $this->assertStringContainsString('suspendu', (string) session('errors')->first('email'));
+        $this->assertGuest('web');
+
+        $this->post('/connexion', [
+            'email' => $staff->email,
+            'password' => 'SecretPass123!',
+        ])->assertRedirect()->assertSessionHasErrors('email');
+        $this->assertStringContainsString('suspendu', (string) session('errors')->first('email'));
+        $this->assertGuest('web');
+    }
 }

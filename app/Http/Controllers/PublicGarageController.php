@@ -31,8 +31,8 @@ class PublicGarageController extends Controller
 {
     public function show(string $slug): Response
     {
-        $tenant = Tenant::where('slug', $slug)
-            ->whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
+        $tenant = Tenant::publiclyVisible()
+            ->where('slug', $slug)
             ->firstOrFail();
 
         $services = TenantService::withoutGlobalScopes()
@@ -117,8 +117,8 @@ class PublicGarageController extends Controller
      */
     public function bookAppointment(Request $request, string $slug, GreenApiService $greenApi): RedirectResponse
     {
-        $tenant = Tenant::where('slug', $slug)
-            ->whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
+        $tenant = Tenant::publiclyVisible()
+            ->where('slug', $slug)
             ->firstOrFail();
 
         $validated = $request->validate([

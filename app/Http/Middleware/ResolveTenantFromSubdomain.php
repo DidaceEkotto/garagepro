@@ -40,7 +40,19 @@ class ResolveTenantFromSubdomain
             // on résout le tenant de l'utilisateur authentifié (en vérifiant la correspondance si active_tenant_id est en session).
             if ($user && $this->isLocalOrIpHost($request->getHost()) && (! $sessionTenantId || (int) $user->tenant_id === (int) $sessionTenantId)) {
                 $localTenant = Tenant::find($user->tenant_id);
-                if ($localTenant && $localTenant->status !== Tenant::STATUS_SUSPENDED) {
+                if ($localTenant && $localTenant->status === Tenant::STATUS_SUSPENDED) {
+                    Auth::guard('web')->logout();
+                    if ($request->hasSession()) {
+                        $request->session()->invalidate();
+                        $request->session()->regenerateToken();
+                    }
+
+                    return redirect()->route('tenant.login')->withErrors([
+                        'email' => 'Votre établissement a été suspendu par l\'administration. Aucune connexion n\'est possible pour ce compte et ses sous-comptes.',
+                    ]);
+                }
+
+                if ($localTenant) {
                     $this->tenantContext->setTenant($localTenant);
 
                     return $next($request);

@@ -58,11 +58,10 @@ class B2bNetworkController extends Controller
         $blockedByIds = TenantNetworkBlock::where('blocked_tenant_id', $myId)->pluck('blocker_tenant_id')->all();
         $excludedIds = array_unique(array_merge([$myId], $blockedIds, $blockedByIds));
 
-        // 1) Annuaire des établissements partenaires visibles (hors bloqués) — recherche par nom ou proximité OpenStreetMap
-        $directoryQuery = Tenant::query()
+        // 1) Annuaire des établissements partenaires visibles (hors bloqués et hors démo) — recherche par nom ou proximité OpenStreetMap
+        $directoryQuery = Tenant::publiclyVisible()
             ->whereNotIn('id', $excludedIds)
             ->where('b2b_directory_visible', true)
-            ->whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
             ->when($typeFilter !== '', fn ($q) => $q->where('type', $typeFilter));
 
         if (! $hasCoords && $search !== '') {
@@ -286,9 +285,9 @@ class B2bNetworkController extends Controller
             return response()->json(['ok' => false, 'error' => 'Communication impossible : un blocage existe entre ces deux établissements.'], 403);
         }
 
-        $target = Tenant::where('id', $targetId)
+        $target = Tenant::publiclyVisible()
+            ->where('id', $targetId)
             ->where('b2b_directory_visible', true)
-            ->whereIn('status', [Tenant::STATUS_ACTIVE, Tenant::STATUS_TRIALING])
             ->first();
 
         if (! $target) {
