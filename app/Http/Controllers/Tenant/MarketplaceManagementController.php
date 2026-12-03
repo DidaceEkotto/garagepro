@@ -548,6 +548,20 @@ class MarketplaceManagementController extends Controller
         return back()->with('success', "Annonce « {$product->title} » marquée comme vendue.");
     }
 
+    public function windshieldSheet(Product $product, TenantContext $tenantContext): \Illuminate\View\View
+    {
+        $tenant = $tenantContext->getTenant();
+        abort_unless($tenant && (int) $product->tenant_id === (int) $tenant->id, 403);
+
+        $publicUrl = route('marketplace.show', ['product' => $product->slug ?: $product->id]);
+
+        return view('print.vehicle-windshield', [
+            'product' => $product,
+            'tenant' => $tenant,
+            'publicUrl' => $publicUrl,
+        ]);
+    }
+
     /**
      * @param  array<string, mixed>  $rawSpecs
      * @param  array<string, mixed>  $data

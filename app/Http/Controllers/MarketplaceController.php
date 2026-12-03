@@ -367,7 +367,7 @@ class MarketplaceController extends Controller
     {
         $item = Product::withoutTenantScope()
             ->fromPublicTenant()
-            ->with(['category', 'subCategory', 'tenant:id,name,city,country,phone,slug', 'country:code,name'])
+            ->with(['category', 'subCategory', 'tenant', 'country:code,name'])
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
             ->where('is_published', true)
@@ -1011,6 +1011,7 @@ class MarketplaceController extends Controller
                 'city' => $p->tenant->city,
                 'phone' => $p->tenant->phone ?? null,
                 'slug' => $p->tenant->slug ?? null,
+                'is_verified_pro' => ! empty($p->tenant->status) ? $p->tenant->isVerifiedPro() : false,
             ] : null,
             'description' => $p->description,
             'image_urls' => $urls,
@@ -1060,5 +1061,44 @@ class MarketplaceController extends Controller
         }
 
         return back()->with('success', 'Votre demande de visite a été envoyée au vendeur ! Il vous recontactera très vite.');
+    }
+
+    public function storeSearchLead(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'lead_type' => ['required', 'in:part,vehicle'],
+            'query_text' => ['required', 'string', 'min:3', 'max:250'],
+            'buyer_name' => ['required', 'string', 'min:2', 'max:120'],
+            'buyer_phone' => ['required', 'string', 'min:6', 'max:40'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'budget' => ['nullable', 'string', 'max:80'],
+            'website' => ['nullable', 'max:0'], // Honeypot anti-bot
+        ]);
+
+        $typeLabel = $data['lead_type'] === 'vehicle' ? 'Voiture recherchée' : 'Pièce auto recherchée';
+        $bodyLines = [
+            "Type : {$typeLabel}",
+            "Recherche : {$data['query_text']}",
+            "Acheteur : {$data['buyer_name']}",
+            "WhatsApp / Téléphone : {$data['buyer_phone']}",
+        ];
+        if (! empty($data['city'])) {
+            $bodyLines[] = "Ville : {$data['city']}";
+        }
+        if (! empty($data['budget'])) {
+            $bodyLines[] = "Budget indicatif : {$data['budget']}";
+        }
+
+        PlatformMessage::create([
+            'tenant_id' => null,
+            'sender_type' => PlatformMessage::TYPE_TENANT,
+            'sender_name' => $data['buyer_name'].' (Lead Marketplace)',
+            'recipient_type' => PlatformMessage::TYPE_ADMIN,
+            'subject' => "🔎 {$typeLabel} : ".Str::limit($data['query_text'], 80),
+            'body' => implode("\n", $bodyLines),
+            'is_read' => false,
+        ]);
+
+        return back()->with('success', 'Votre recherche a été enregistrée ! Nos partenaires MboaCar vous recontacteront sur WhatsApp dès qu\'une offre correspond.');
     }
 }

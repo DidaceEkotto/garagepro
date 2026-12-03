@@ -68,6 +68,19 @@ function breakdownPercent(star) {
 }
 
 const copiedLink = ref(false);
+const showFinancing = ref(false);
+const depositPercent = ref(20);
+const financingMonths = ref(24);
+const estimatedMonthly = computed(() => {
+    const price = Number(props.product?.price || 0);
+    const deposit = Math.round((price * Number(depositPercent.value || 0)) / 100);
+    const remaining = Math.max(0, price - deposit);
+    const months = Math.max(1, Number(financingMonths.value || 12));
+    return {
+        deposit,
+        monthly: Math.round(remaining / months),
+    };
+});
 
 function productWhatsappShareUrl() {
     const url = typeof window !== 'undefined' ? window.location.href : '';
@@ -174,7 +187,12 @@ function fmt(n) {
                         </div>
 
                         <div class="p-3 bg-light rounded-3 border small mb-3 vstack gap-1">
-                            <div><strong>Vendeur :</strong> {{ product.seller?.name }} {{ product.seller?.city ? `(${product.seller.city})` : '' }}</div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span><strong>Vendeur :</strong> {{ product.seller?.name }} {{ product.seller?.city ? `(${product.seller.city})` : '' }}</span>
+                                <span v-if="product.seller?.is_verified_pro" class="badge bg-success-subtle text-success border border-success-subtle">
+                                    <i class="bi bi-patch-check-fill me-1"></i>Pro Vérifié MboaCar
+                                </span>
+                            </div>
                             <div v-if="product.brand"><strong>Marque :</strong> {{ product.brand }}</div>
                             <div v-if="product.sku"><strong>Référence SKU :</strong> {{ product.sku }}</div>
                             <div v-if="product.vehicle_compatibility"><strong>Compatibilité :</strong> {{ product.vehicle_compatibility }}</div>
@@ -215,6 +233,34 @@ function fmt(n) {
                                 >
                                     <i class="bi bi-shield-check me-1 text-info"></i>Vérifier l'historique (MboaCar Check)
                                 </Link>
+                            </div>
+
+                            <!-- Simulateur rapide d'apport & mensualité (100 % client-side) -->
+                            <div class="mt-2 pt-2 border-top">
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-primary" @click="showFinancing = !showFinancing">
+                                    <i class="bi bi-calculator me-1"></i>{{ showFinancing ? 'Masquer le simulateur' : 'Estimer une mensualité (paiement échelonné)' }}
+                                </button>
+                                <div v-if="showFinancing" class="mt-2 p-2 bg-white rounded-3 border small">
+                                    <div class="row g-2 align-items-center">
+                                        <div class="col-6">
+                                            <label class="form-label mb-0 text-muted" style="font-size: 0.72rem;">Apport : {{ depositPercent }}% ({{ fmt(estimatedMonthly.deposit) }})</label>
+                                            <input v-model.number="depositPercent" type="range" min="0" max="60" step="5" class="form-range" />
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label mb-0 text-muted" style="font-size: 0.72rem;">Durée</label>
+                                            <select v-model.number="financingMonths" class="form-select form-select-sm">
+                                                <option :value="6">6 mois</option>
+                                                <option :value="12">12 mois</option>
+                                                <option :value="24">24 mois</option>
+                                                <option :value="36">36 mois</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-12 d-flex justify-content-between align-items-center pt-1 border-top">
+                                            <span class="text-muted">Estimation indicative (hors frais) :</span>
+                                            <strong class="text-success fs-6">{{ fmt(estimatedMonthly.monthly) }} / mois</strong>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 

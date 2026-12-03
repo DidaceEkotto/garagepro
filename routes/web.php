@@ -116,6 +116,9 @@ Route::post('/marketplace/produit/{product}/avis', [MarketplaceController::class
 Route::post('/marketplace/produit/{product}/demander-visite', [MarketplaceController::class, 'requestVehicleVisit'])
     ->middleware('throttle:10,1')
     ->name('marketplace.vehicle.visit');
+Route::post('/marketplace/demande-recherche', [MarketplaceController::class, 'storeSearchLead'])
+    ->middleware('throttle:10,1')
+    ->name('marketplace.lead.store');
 Route::get('/marketplace/images/{product}/{index}', [MarketplaceController::class, 'image'])->name('marketplace.product.image');
 Route::get('/marketplace/bannieres/{banner}', [MarketplaceController::class, 'bannerImage'])->name('marketplace.banner.image');
 Route::get('/panier', [MarketplaceController::class, 'cart'])->name('marketplace.cart');
@@ -336,6 +339,7 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
 
     Route::middleware('tenant.permission:settings.manage')->group(function () {
         Route::get('/parametres-espace', [SpaceSettingsController::class, 'index'])->name('tenant.settings.index');
+        Route::get('/parametres-espace/affiche-qr', [SpaceSettingsController::class, 'qrPoster'])->name('tenant.settings.qr_poster');
         Route::post('/parametres-espace', [SpaceSettingsController::class, 'update'])->name('tenant.settings.update');
         Route::post('/parametres-espace/bot-whatsapp/tester', [WhatsappBotController::class, 'simulate'])
             ->middleware('throttle:20,1')
@@ -687,6 +691,7 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::get('/produits/{product}/modifier', [MarketplaceManagementController::class, 'editProduct'])->name('products.edit');
         Route::post('/produits/{product}', [MarketplaceManagementController::class, 'updateProduct'])->name('products.update');
         Route::post('/produits/{product}/vendu', [MarketplaceManagementController::class, 'markAsSold'])->name('products.sold');
+        Route::get('/produits/{product}/fiche-pare-brise', [MarketplaceManagementController::class, 'windshieldSheet'])->name('products.windshield');
         Route::post('/produits/{product}/toggle', [MarketplaceManagementController::class, 'toggleProduct'])->name('products.toggle');
         Route::delete('/produits/{product}', [MarketplaceManagementController::class, 'deleteProduct'])->name('products.delete');
 

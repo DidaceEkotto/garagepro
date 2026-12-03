@@ -100,9 +100,14 @@ function saveSettings() {
     <Head title="Paramètres Espace" />
 
     <TenantLayout>
-        <div class="mb-4">
-            <h1 class="h4 fw-bold mb-0">Paramètres de l'espace garage</h1>
-            <p class="text-muted small mb-0">Identité, logo, fiscalité, horaires de travail et retenues sur retard</p>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+            <div>
+                <h1 class="h4 fw-bold mb-0">Paramètres de l'espace garage</h1>
+                <p class="text-muted small mb-0">Identité, logo, fiscalité, horaires de travail et retenues sur retard</p>
+            </div>
+            <a href="/parametres-espace/affiche-qr" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm fw-semibold">
+                <i class="bi bi-qr-code-scan me-1"></i>Télécharger mon affiche QR Code (A4)
+            </a>
         </div>
 
         <div class="row g-4">

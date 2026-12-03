@@ -136,4 +136,17 @@ class SpaceSettingsController extends Controller
 
         return back()->with('success', 'Paramètres de l\'espace et horaires de travail mis à jour.');
     }
+
+    public function qrPoster(TenantContext $tenantContext): \Illuminate\View\View
+    {
+        $tenant = $tenantContext->getTenant();
+        abort_unless($tenant, 404);
+
+        $publicUrl = route('public.garage.show', ['slug' => $tenant->slug]);
+
+        return view('print.garage-qr-poster', [
+            'tenant' => $tenant,
+            'publicUrl' => $publicUrl,
+        ]);
+    }
 }

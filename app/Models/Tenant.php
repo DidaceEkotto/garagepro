@@ -88,6 +88,21 @@ class Tenant extends Model
         return $this->slug === self::DEMO_SLUG;
     }
 
+    public function isVerifiedPro(): bool
+    {
+        if ($this->isDemo()) {
+            return false;
+        }
+
+        $isGoodStanding = in_array($this->status, [self::STATUS_ACTIVE, self::STATUS_TRIALING], true);
+        $hasContact = ! empty($this->phone) && ($this->phone_verified_at !== null || $this->is_ambassador);
+        $hasLocation = $this->latitude !== null && $this->longitude !== null;
+        $hasShowcase = (! empty($this->showcase_photos) && is_array($this->showcase_photos))
+            || $this->services()->where('is_active', true)->exists();
+
+        return $isGoodStanding && $hasContact && $hasLocation && $hasShowcase;
+    }
+
     public function scopeWithoutDemo(Builder $query): Builder
     {
         return $query->where('slug', '!=', self::DEMO_SLUG);

@@ -1053,4 +1053,105 @@ class RoleAndOwnerAccessTest extends TestCase
             ->assertSee('Jamais connecté', false)
             ->assertSee('À accompagner', false);
     }
+
+    public function test_pro_verified_badge_qr_print_flyers_and_marketplace_lead_capture(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Garage Vérifié QR',
+            'slug' => 'garage-verifie-qr',
+            'email' => 'verifie-qr@example.com',
+            'city' => 'Douala',
+            'phone' => '+237699778899',
+            'phone_verified_at' => now(),
+            'latitude' => 4.0511,
+            'longitude' => 9.7679,
+            'showcase_photos' => ['garages/demo.jpg'],
+            'b2b_directory_visible' => true,
+            'status' => Tenant::STATUS_ACTIVE,
+            'subscription_ends_at' => now()->addDays(30),
+        ]);
+
+        $agency = Agency::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Agence QR',
+            'code' => 'AG01',
+            'is_main' => true,
+            'is_active' => true,
+        ]);
+
+        $owner = User::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'default_agency_id' => $agency->id,
+            'name' => 'Gérant QR',
+            'email' => 'gerant-qr@example.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'is_active' => true,
+        ]);
+
+        app(\App\Services\TenantRoleService::class)->provisionForTenant($tenant);
+        setPermissionsTeamId($tenant->id);
+        $owner->assignRole('gerant');
+
+        $cat = \App\Models\Category::create([
+            'tenant_id' => null,
+            'name' => 'Voitures QR Test',
+            'slug' => 'voitures-qr-test',
+            'is_active' => true,
+        ]);
+
+        $vehicle = \App\Models\Product::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'category_id' => $cat->id,
+            'listing_type' => 'vehicle',
+            'title' => 'Mercedes C300 2020 QR',
+            'slug' => 'mercedes-c300-2020-qr',
+            'vehicle_brand' => 'Mercedes',
+            'vehicle_model' => 'C300',
+            'condition' => 'occasion',
+            'price' => 16500000,
+            'stock_quantity' => 1,
+            'country_code' => 'CM',
+            'is_published' => true,
+            'vehicle_specs' => ['year' => 2020, 'mileage' => 52000, 'fuel' => 'essence', 'transmission' => 'automatique', 'city' => 'Douala', 'negotiable' => true, 'papers_ok' => true],
+        ]);
+
+        // 1. Badge Pro Vérifié MboaCar actif sur le modèle, la vitrine et la fiche produit
+        $this->assertTrue($tenant->isVerifiedPro());
+        $this->get('/garage/garage-verifie-qr')
+            ->assertOk()
+            ->assertSee('"is_verified_pro":true', false);
+        $this->get('/marketplace/produit/mercedes-c300-2020-qr')
+            ->assertOk()
+            ->assertSee('"is_verified_pro":true', false);
+
+        // 2. Affiche QR Code comptoir garage + Fiche pare-brise A4 voiture
+        $base = "http://{$tenant->slug}.".config('garagepro.tenant_base_domain', 'garagepro.app');
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/parametres-espace/affiche-qr")
+            ->assertOk()
+            ->assertSee('Garage Vérifié QR', false)
+            ->assertSee('api.qrserver.com', false);
+
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/marketplace-gestion/produits/{$vehicle->id}/fiche-pare-brise")
+            ->assertOk()
+            ->assertSee('Mercedes C300 2020 QR', false)
+            ->assertSee('16 500 000', false)
+            ->assertSee('api.qrserver.com', false);
+
+        // 3. Capture de leads acheteurs (Pièce ou Voiture introuvable)
+        $this->post('/marketplace/demande-recherche', [
+            'lead_type' => 'vehicle',
+            'query_text' => 'Toyota Prado TXL 2021 Diesel',
+            'buyer_name' => 'Alain Acheteur',
+            'buyer_phone' => '+237690112233',
+            'city' => 'Douala',
+            'budget' => '25 000 000 FCFA',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertDatabaseHas('platform_messages', [
+            'sender_name' => 'Alain Acheteur (Lead Marketplace)',
+            'recipient_type' => \App\Models\PlatformMessage::TYPE_ADMIN,
+        ]);
+    }
 }

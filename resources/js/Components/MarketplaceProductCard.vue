@@ -8,9 +8,10 @@ defineProps({
     product: { type: Object, required: true },
     badgeText: { type: String, default: '' },
     badgeClass: { type: String, default: '' },
+    compared: { type: Boolean, default: false },
 });
 
-defineEmits(['add-to-cart', 'quick-view']);
+defineEmits(['add-to-cart', 'quick-view', 'toggle-compare']);
 
 function fmt(n) {
     return new Intl.NumberFormat('fr-FR').format(n ?? 0) + ' FCFA';
@@ -123,6 +124,17 @@ function defaultBadgeClass(condition) {
                 >
                     <i class="bi bi-car-front-fill me-1"></i>Voir le véhicule
                 </Link>
+                <button
+                    v-if="product.listing_type === 'vehicle'"
+                    type="button"
+                    class="btn btn-sm d-inline-flex align-items-center justify-content-center rounded-3 flex-shrink-0"
+                    :class="compared ? 'btn-dark text-white' : 'btn-outline-secondary'"
+                    style="width: 38px; height: 38px;"
+                    :title="compared ? 'Retirer du comparateur' : 'Comparer cette voiture'"
+                    @click="$emit('toggle-compare', product)"
+                >
+                    <i class="bi" :class="compared ? 'bi-check2-square' : 'bi-columns-gap'"></i>
+                </button>
                 <button
                     v-else
                     type="button"

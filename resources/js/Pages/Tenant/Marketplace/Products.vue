@@ -237,6 +237,16 @@ function fmt(n) {
                                 <button type="button" class="btn btn-outline-primary btn-sm me-1" title="Aperçu rapide" @click="openProductDetails(p)">
                                     <i class="bi bi-eye"></i>
                                 </button>
+                                <a
+                                    v-if="p.listing_type === 'vehicle'"
+                                    :href="`/marketplace-gestion/produits/${p.id}/fiche-pare-brise`"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="btn btn-outline-info btn-sm me-1 text-dark"
+                                    title="Imprimer la fiche pare-brise A4 avec QR Code"
+                                >
+                                    <i class="bi bi-qr-code me-1"></i>Pare-brise
+                                </a>
                                 <Link :href="`/marketplace-gestion/produits/${p.id}/modifier`" class="btn btn-outline-dark btn-sm me-1" title="Modifier l'annonce">
                                     <i class="bi bi-pencil-square me-1"></i>Modifier
                                 </Link>

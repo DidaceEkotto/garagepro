@@ -127,6 +127,7 @@ class PublicGarageController extends Controller
                 'latitude' => $tenant->latitude ? (float) $tenant->latitude : null,
                 'longitude' => $tenant->longitude ? (float) $tenant->longitude : null,
                 'sos_enabled' => (bool) $tenant->sos_enabled,
+                'is_verified_pro' => $tenant->isVerifiedPro(),
                 'photos' => $tenant->showcasePhotoUrls(),
                 'rating' => $avgRating,
                 'reviews_count' => $reviewsCount,

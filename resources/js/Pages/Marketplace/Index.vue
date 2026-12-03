@@ -4,8 +4,8 @@ import MarketplaceQuickViewModal from '@/Components/MarketplaceQuickViewModal.vu
 import { useI18n } from '@/composables/useI18n';
 import MarketplaceLayout from '@/Layouts/MarketplaceLayout.vue';
 import { useMarketplaceCart } from '@/composables/useMarketplaceCart';
-import { Head, Link, router } from '@inertiajs/vue3';
-import { computed, reactive, ref } from 'vue';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { computed, onMounted, reactive, ref } from 'vue';
 
 const { t } = useI18n();
 
@@ -24,6 +24,85 @@ const props = defineProps({
 const { addToCart } = useMarketplaceCart();
 
 const quickProduct = ref(null);
+const showLeadForm = ref(false);
+const leadForm = useForm({
+    lead_type: props.filters?.listing_type === 'vehicle' ? 'vehicle' : 'part',
+    query_text: props.filters?.q || [props.filters?.vehicle_brand, props.filters?.vehicle_model, props.filters?.vehicle_year].filter(Boolean).join(' '),
+    buyer_name: '',
+    buyer_phone: '',
+    city: props.filters?.city || '',
+    budget: props.filters?.max_price || '',
+    website: '',
+});
+
+function submitSearchLead() {
+    leadForm.post('/marketplace/demande-recherche', {
+        preserveScroll: true,
+        onSuccess: () => {
+            leadForm.reset('query_text', 'budget');
+            showLeadForm.value = false;
+        },
+    });
+}
+
+// Comparateur rapide de voitures (jusqu'à 3 véhicules en localStorage, zéro charge serveur)
+const comparedVehicles = ref([]);
+const showCompareModal = ref(false);
+
+onMounted(() => {
+    try {
+        const raw = window.localStorage.getItem('mboacar_compare_vehicles');
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) comparedVehicles.value = parsed.slice(0, 3);
+        }
+    } catch {
+        comparedVehicles.value = [];
+    }
+});
+
+function persistCompare() {
+    try {
+        window.localStorage.setItem('mboacar_compare_vehicles', JSON.stringify(comparedVehicles.value));
+    } catch {
+        // ignore
+    }
+}
+
+function isCompared(id) {
+    return comparedVehicles.value.some((v) => Number(v.id) === Number(id));
+}
+
+function toggleCompare(product) {
+    if (product.listing_type !== 'vehicle') return;
+    const idx = comparedVehicles.value.findIndex((v) => Number(v.id) === Number(product.id));
+    if (idx !== -1) {
+        comparedVehicles.value.splice(idx, 1);
+    } else {
+        if (comparedVehicles.value.length >= 3) {
+            comparedVehicles.value.shift();
+        }
+        comparedVehicles.value.push({
+            id: product.id,
+            slug: product.slug,
+            title: product.title,
+            price: product.price,
+            condition: product.condition,
+            primary_image: product.primary_image,
+            vehicle_brand: product.vehicle_brand,
+            vehicle_model: product.vehicle_model,
+            vehicle_specs: product.vehicle_specs || {},
+            seller_city: product.seller?.city || product.vehicle_specs?.city || '',
+        });
+    }
+    persistCompare();
+}
+
+function clearCompare() {
+    comparedVehicles.value = [];
+    showCompareModal.value = false;
+    persistCompare();
+}
 const currentYear = new Date().getFullYear();
 const yearOptions = Array.from({ length: Math.max(1, currentYear - 1960 + 1) }, (_, i) => currentYear - i);
 
@@ -242,17 +321,48 @@ function fmt(n) {
                     <span class="small text-muted">{{ products.total ?? products.data?.length ?? 0 }} pièce(s)</span>
                 </div>
 
-                <div v-if="!products.data?.length" class="card border shadow-sm p-5 text-center text-muted">
-                    <i class="bi bi-box-seam fs-1 text-primary mb-2"></i>
-                    <div class="fw-semibold">Aucune pièce trouvée pour ces critères.</div>
+                <div v-if="!products.data?.length" class="card border shadow-sm p-4 p-md-5 text-center">
+                    <i class="bi bi-search fs-1 text-primary mb-2"></i>
+                    <div class="fw-bold fs-5 mb-1">Aucun résultat pour ces critères.</div>
+                    <p class="text-muted small mb-4">
+                        Laissez votre recherche et votre WhatsApp ci-dessous : nos garages et vendeurs partenaires MboaCar vous recontacteront dès qu'une offre correspond.
+                    </p>
+                    <form class="row g-2 text-start mx-auto" style="max-width: 680px;" @submit.prevent="submitSearchLead">
+                        <input v-model="leadForm.website" type="text" class="d-none" tabindex="-1" autocomplete="off" />
+                        <div class="col-md-4">
+                            <select v-model="leadForm.lead_type" class="form-select form-select-sm">
+                                <option value="part">Pièce détachée</option>
+                                <option value="vehicle">Voiture à acheter</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <input v-model="leadForm.query_text" type="text" class="form-control form-control-sm" placeholder="Ex: Toyota RAV4 2020 auto ou Alternateur Hilux *" required />
+                        </div>
+                        <div class="col-md-4">
+                            <input v-model="leadForm.buyer_name" type="text" class="form-control form-control-sm" placeholder="Votre nom *" required />
+                        </div>
+                        <div class="col-md-4">
+                            <input v-model="leadForm.buyer_phone" type="text" class="form-control form-control-sm" placeholder="WhatsApp / Tél *" required />
+                        </div>
+                        <div class="col-md-4">
+                            <input v-model="leadForm.city" type="text" class="form-control form-control-sm" placeholder="Ville (ex: Douala)" />
+                        </div>
+                        <div class="col-12 text-center mt-2">
+                            <button type="submit" class="btn btn-success btn-sm px-4 fw-semibold" :disabled="leadForm.processing">
+                                <i class="bi bi-whatsapp me-1"></i>Envoyer ma recherche aux partenaires MboaCar
+                            </button>
+                        </div>
+                    </form>
                 </div>
 
                 <div v-else class="row g-3">
                     <div v-for="p in products.data" :key="p.id" class="col-sm-6 col-md-4 col-lg-3">
                         <MarketplaceProductCard
                             :product="p"
+                            :compared="isCompared(p.id)"
                             @add-to-cart="addToCart($event.id, 1, false)"
                             @quick-view="openQuickView"
+                            @toggle-compare="toggleCompare"
                         />
                     </div>
                 </div>
@@ -350,12 +460,137 @@ function fmt(n) {
                     <div v-for="p in products.data" :key="`all-${p.id}`" class="col-sm-6 col-md-4 col-lg-3">
                         <MarketplaceProductCard
                             :product="p"
+                            :compared="isCompared(p.id)"
                             @add-to-cart="addToCart($event.id, 1, false)"
                             @quick-view="openQuickView"
+                            @toggle-compare="toggleCompare"
                         />
                     </div>
                 </div>
             </template>
+
+            <!-- Bannière Capture de leads (Pièce ou Voiture introuvable ?) -->
+            <div class="card border-0 shadow-sm rounded-4 mt-5 bg-white">
+                <div class="card-body p-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div>
+                            <h3 class="h6 fw-bold mb-1 text-dark">
+                                <i class="bi bi-megaphone-fill text-success me-2"></i>Vous ne trouvez pas une pièce ou une voiture précise ?
+                            </h3>
+                            <p class="text-muted small mb-0">Décrivez votre besoin gratuitement — nos garages et vendeurs partenaires vous contactent directement sur WhatsApp.</p>
+                        </div>
+                        <button type="button" class="btn btn-outline-success btn-sm fw-semibold rounded-pill px-3" @click="showLeadForm = !showLeadForm">
+                            <i class="bi bi-search-heart me-1"></i>{{ showLeadForm ? 'Fermer le formulaire' : 'Lancer une recherche gratuite' }}
+                        </button>
+                    </div>
+
+                    <form v-if="showLeadForm" class="row g-2 mt-3 pt-3 border-top" @submit.prevent="submitSearchLead">
+                        <input v-model="leadForm.website" type="text" class="d-none" tabindex="-1" autocomplete="off" />
+                        <div class="col-md-3">
+                            <select v-model="leadForm.lead_type" class="form-select form-select-sm">
+                                <option value="part">Pièce détachée</option>
+                                <option value="vehicle">Voiture à acheter</option>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <input v-model="leadForm.query_text" type="text" class="form-control form-control-sm" placeholder="Que cherchez-vous ? (Marque, modèle, pièce...) *" required />
+                        </div>
+                        <div class="col-md-4">
+                            <input v-model="leadForm.budget" type="text" class="form-control form-control-sm" placeholder="Budget indicatif (optionnel)" />
+                        </div>
+                        <div class="col-md-4">
+                            <input v-model="leadForm.buyer_name" type="text" class="form-control form-control-sm" placeholder="Votre nom *" required />
+                        </div>
+                        <div class="col-md-4">
+                            <input v-model="leadForm.buyer_phone" type="text" class="form-control form-control-sm" placeholder="Numéro WhatsApp *" required />
+                        </div>
+                        <div class="col-md-4">
+                            <input v-model="leadForm.city" type="text" class="form-control form-control-sm" placeholder="Votre ville (ex: Douala, Yaoundé)" />
+                        </div>
+                        <div class="col-12 text-end">
+                            <button type="submit" class="btn btn-success btn-sm px-4 fw-semibold" :disabled="leadForm.processing">
+                                <i class="bi bi-send me-1"></i>Transmettre ma demande
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Barre flottante Comparateur de voitures (jusqu'à 3 véhicules) -->
+        <div
+            v-if="comparedVehicles.length > 0"
+            class="position-fixed bottom-0 start-50 translate-middle-x mb-3 px-3 py-2 bg-dark text-white rounded-pill shadow-lg d-flex align-items-center gap-3"
+            style="z-index: 1050; max-width: 95vw;"
+        >
+            <span class="small fw-semibold">
+                <i class="bi bi-columns-gap text-warning me-1"></i>Comparateur ({{ comparedVehicles.length }}/3)
+            </span>
+            <button type="button" class="btn btn-warning btn-sm rounded-pill fw-semibold px-3 text-dark" @click="showCompareModal = true">
+                Comparer maintenant
+            </button>
+            <button type="button" class="btn btn-outline-light btn-sm rounded-pill py-0 px-2" title="Vider" @click="clearCompare">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+
+        <!-- Modale Comparateur côte à côte -->
+        <div v-if="showCompareModal && comparedVehicles.length" class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3" style="background: rgba(15,23,42,0.72); z-index: 1060;" @click.self="showCompareModal = false">
+            <div class="bg-white rounded-4 shadow-lg w-100 overflow-hidden" style="max-width: 960px; max-height: 90vh; overflow-y: auto;">
+                <div class="d-flex justify-content-between align-items-center p-3 border-bottom bg-light">
+                    <h3 class="h6 fw-bold mb-0"><i class="bi bi-columns-gap text-primary me-2"></i>Comparateur de véhicules ({{ comparedVehicles.length }}/3)</h3>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-danger btn-sm" @click="clearCompare">Tout effacer</button>
+                        <button type="button" class="btn-close" @click="showCompareModal = false"></button>
+                    </div>
+                </div>
+                <div class="table-responsive p-3">
+                    <table class="table table-bordered align-middle small mb-0 text-center">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="text-start" style="width: 150px;">Critère</th>
+                                <th v-for="v in comparedVehicles" :key="`cmp-${v.id}`">
+                                    <div class="fw-bold text-dark mb-1">{{ v.title }}</div>
+                                    <Link :href="`/marketplace/produit/${v.slug || v.id}`" class="btn btn-success btn-sm py-0 px-2">Voir l'annonce</Link>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="text-start fw-semibold">Prix</td>
+                                <td v-for="v in comparedVehicles" :key="`p-${v.id}`" class="fw-bold text-primary fs-6">{{ fmt(v.price) }}</td>
+                            </tr>
+                            <tr>
+                                <td class="text-start fw-semibold">Année</td>
+                                <td v-for="v in comparedVehicles" :key="`y-${v.id}`">{{ v.vehicle_specs?.year || '—' }}</td>
+                            </tr>
+                            <tr>
+                                <td class="text-start fw-semibold">Kilométrage</td>
+                                <td v-for="v in comparedVehicles" :key="`km-${v.id}`">{{ v.vehicle_specs?.mileage ? new Intl.NumberFormat('fr-FR').format(v.vehicle_specs.mileage) + ' km' : '—' }}</td>
+                            </tr>
+                            <tr>
+                                <td class="text-start fw-semibold">Boîte</td>
+                                <td v-for="v in comparedVehicles" :key="`tr-${v.id}`" class="text-capitalize">{{ v.vehicle_specs?.transmission || '—' }}</td>
+                            </tr>
+                            <tr>
+                                <td class="text-start fw-semibold">Carburant</td>
+                                <td v-for="v in comparedVehicles" :key="`fu-${v.id}`" class="text-capitalize">{{ v.vehicle_specs?.fuel || '—' }}</td>
+                            </tr>
+                            <tr>
+                                <td class="text-start fw-semibold">Ville</td>
+                                <td v-for="v in comparedVehicles" :key="`ci-${v.id}`">{{ v.seller_city || '—' }}</td>
+                            </tr>
+                            <tr>
+                                <td class="text-start fw-semibold">Papiers / Négociable</td>
+                                <td v-for="v in comparedVehicles" :key="`ok-${v.id}`">
+                                    <span v-if="v.vehicle_specs?.papers_ok" class="badge bg-primary-subtle text-primary me-1">Papiers OK</span>
+                                    <span v-if="v.vehicle_specs?.negotiable" class="badge bg-success-subtle text-success">Négociable</span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
 
         <MarketplaceQuickViewModal :product="quickProduct" />
