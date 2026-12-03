@@ -18,6 +18,30 @@ defineProps({
 const selectedProduct = ref(null);
 const deletingProduct = ref(null);
 const deletingBusy = ref(false);
+const copiedProductId = ref(null);
+
+function publicListingUrl(p) {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `${origin}/marketplace/produit/${p.slug || p.id}`;
+}
+
+function whatsappShareListing(p) {
+    const prefix = p.listing_type === 'vehicle' ? '🚗 Voiture à vendre' : '🔧 Pièce auto disponible';
+    const text = `${prefix} : ${p.title} — ${fmt(p.price)} FCFA\nVoir l'annonce complète : ${publicListingUrl(p)}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+async function copyListingLink(p) {
+    try {
+        await navigator.clipboard.writeText(publicListingUrl(p));
+        copiedProductId.value = p.id;
+        setTimeout(() => {
+            if (copiedProductId.value === p.id) copiedProductId.value = null;
+        }, 2000);
+    } catch {
+        // fallback silencieux
+    }
+}
 
 function setTypeFilter(type) {
     router.get('/marketplace-gestion/produits', type === 'all' ? {} : { type }, {
@@ -191,6 +215,25 @@ function fmt(n) {
                                 </span>
                             </td>
                             <td class="text-end text-nowrap">
+                                <a
+                                    v-if="p.is_published"
+                                    :href="whatsappShareListing(p)"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="btn btn-outline-success btn-sm me-1"
+                                    title="Partager sur WhatsApp"
+                                >
+                                    <i class="bi bi-whatsapp"></i>
+                                </a>
+                                <button
+                                    v-if="p.is_published"
+                                    type="button"
+                                    class="btn btn-outline-secondary btn-sm me-1"
+                                    title="Copier le lien public"
+                                    @click="copyListingLink(p)"
+                                >
+                                    <i class="bi" :class="copiedProductId === p.id ? 'bi-check2 text-success' : 'bi-link-45deg'"></i>
+                                </button>
                                 <button type="button" class="btn btn-outline-primary btn-sm me-1" title="Aperçu rapide" @click="openProductDetails(p)">
                                     <i class="bi bi-eye"></i>
                                 </button>

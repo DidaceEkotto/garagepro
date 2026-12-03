@@ -206,6 +206,15 @@ function submitReviseQuote() {
     });
 }
 
+async function quoteDirectWhatsappUrl(q) {
+    const raw = (q.customer?.whatsapp_phone || q.customer?.phone || '').replace(/\D/g, '');
+    if (!raw) return null;
+    const total = new Intl.NumberFormat('fr-FR').format(q.total_ttc ?? 0);
+    const link = q.public_token ? `\nValider en ligne : ${window.location.origin}/devis-public/${q.public_token}` : '';
+    const text = `Bonjour ${q.customer?.name || ''}, votre devis ${q.quote_number} (${total} FCFA) est en attente de votre validation.${link}\nMerci de votre retour !`;
+    return `https://wa.me/${raw}?text=${encodeURIComponent(text)}`;
+}
+
 async function copyPublicLink(q) {
     if (!q.public_token) return;
     const url = `${window.location.origin}/devis-public/${q.public_token}`;
@@ -302,6 +311,16 @@ function quoteStatusMeta(status) {
                                     >
                                         <i class="bi bi-sliders me-1"></i>Réajuster &amp; Renvoyer
                                     </button>
+                                    <a
+                                        v-if="['brouillon', 'envoye'].includes(q.status) && quoteDirectWhatsappUrl(q)"
+                                        :href="quoteDirectWhatsappUrl(q)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="btn btn-success btn-sm me-1"
+                                        title="Relancer en 1 clic sur WhatsApp"
+                                    >
+                                        <i class="bi bi-whatsapp"></i>
+                                    </a>
                                     <button type="button" class="btn btn-outline-warning btn-sm me-1 text-dark" title="Envoyer un rappel par E-mail ou WhatsApp" @click="openRemindModal(q)">
                                         <i class="bi bi-bell me-1"></i>Rappel
                                     </button>

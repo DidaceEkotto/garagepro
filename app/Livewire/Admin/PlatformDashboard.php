@@ -1615,8 +1615,19 @@ class PlatformDashboard extends Component
             ->latest('id')
             ->get();
 
+        $tenantIds = $allTenants->pluck('id')->all();
+        $lastActivityMap = empty($tenantIds)
+            ? []
+            : AuditLog::query()
+                ->whereIn('tenant_id', $tenantIds)
+                ->selectRaw('tenant_id, MAX(created_at) as last_at')
+                ->groupBy('tenant_id')
+                ->pluck('last_at', 'tenant_id')
+                ->all();
+
         $tenantMeta = [];
         $expiringSoonCount = 0;
+        $inactiveCount = 0;
         foreach ($allTenants as $t) {
             $exp = $this->resolveTenantExpiration($t);
             $phone = $this->resolveTenantPhone($t);
@@ -1624,6 +1635,25 @@ class PlatformDashboard extends Component
             if ($exp['can_remind']) {
                 $expiringSoonCount++;
             }
+
+            $rawLastAt = $lastActivityMap[$t->id] ?? null;
+            $lastActivityAt = $rawLastAt ? \Carbon\Carbon::parse($rawLastAt) : null;
+            $inactiveDays = $lastActivityAt ? (int) $lastActivityAt->diffInDays(now()) : null;
+            $isInactive = $t->status !== Tenant::STATUS_SUSPENDED && ($lastActivityAt === null || $inactiveDays >= 7);
+            if ($isInactive) {
+                $inactiveCount++;
+            }
+
+            if ($lastActivityAt === null) {
+                $activityBadge = ['label' => 'Jamais connecté', 'class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle'];
+            } elseif ($inactiveDays === 0) {
+                $activityBadge = ['label' => 'Actif aujourd\'hui', 'class' => 'bg-success-subtle text-success border border-success-subtle'];
+            } elseif ($inactiveDays < 7) {
+                $activityBadge = ['label' => "Actif il y a {$inactiveDays}j", 'class' => 'bg-info-subtle text-info-emphasis border border-info-subtle'];
+            } else {
+                $activityBadge = ['label' => "Inactif {$inactiveDays}j+", 'class' => 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'];
+            }
+
             $tenantMeta[$t->id] = [
                 'expires_at' => $exp['expires_at'],
                 'days_remaining' => $exp['days_remaining'],
@@ -1633,6 +1663,9 @@ class PlatformDashboard extends Component
                 'email' => trim((string) ($t->email ?: $t->users->first()?->email)),
                 'last_email_reminder_at' => $settings['last_email_reminder_at'] ?? $settings['last_sub_reminder_at'] ?? null,
                 'last_whatsapp_reminder_at' => $settings['last_whatsapp_reminder_at'] ?? null,
+                'last_activity_at' => $lastActivityAt,
+                'is_inactive' => $isInactive,
+                'activity_badge' => $activityBadge,
             ];
         }
 
@@ -1650,6 +1683,7 @@ class PlatformDashboard extends Component
             'assurance' => $allTenants->where('type', Tenant::TYPE_INSURANCE)->count(),
             'ambassadors' => $allTenants->where('is_ambassador', true)->count(),
             'expiring_7d' => $expiringSoonCount,
+            'inactive_7d' => $inactiveCount,
         ];
 
         // Filtrage pour la vue /admin/garages
@@ -1666,6 +1700,10 @@ class PlatformDashboard extends Component
                 }
             } elseif ($this->tenantStatusFilter === 'expiring_7d') {
                 if (empty($tenantMeta[$t->id]['can_remind'])) {
+                    return false;
+                }
+            } elseif ($this->tenantStatusFilter === 'inactive_7d') {
+                if (empty($tenantMeta[$t->id]['is_inactive'])) {
                     return false;
                 }
             } elseif ($this->tenantStatusFilter !== 'all' && $t->status !== $this->tenantStatusFilter) {

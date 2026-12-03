@@ -67,6 +67,27 @@ function breakdownPercent(star) {
     return Math.round(((props.ratingBreakdown?.[star] || 0) / total) * 100);
 }
 
+const copiedLink = ref(false);
+
+function productWhatsappShareUrl() {
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    const prefix = props.product?.listing_type === 'vehicle' ? '🚗 Voiture à vendre sur MboaCar' : '🔧 Pièce auto sur MboaCar';
+    const text = `${prefix} : ${props.product?.title} (${fmt(props.product?.price)}) — ${url}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+async function copyProductLink() {
+    try {
+        await navigator.clipboard.writeText(window.location.href);
+        copiedLink.value = true;
+        setTimeout(() => {
+            copiedLink.value = false;
+        }, 2200);
+    } catch {
+        // fallback silencieux
+    }
+}
+
 function fmt(n) {
     return new Intl.NumberFormat('fr-FR').format(n ?? 0) + ' FCFA';
 }
@@ -140,7 +161,17 @@ function fmt(n) {
                                 {{ product.reviews_count > 0 ? `${product.rating_avg}/5 (${product.reviews_count} avis)` : 'Aucun avis pour le moment — Donner votre avis' }}
                             </a>
                         </div>
-                        <div class="display-6 fw-bold text-primary mb-3">{{ fmt(product.price) }}</div>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                            <div class="display-6 fw-bold text-primary mb-0">{{ fmt(product.price) }}</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <a :href="productWhatsappShareUrl()" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success btn-sm rounded-pill fw-semibold">
+                                    <i class="bi bi-whatsapp me-1"></i>Partager
+                                </a>
+                                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill fw-semibold" @click="copyProductLink">
+                                    <i class="bi me-1" :class="copiedLink ? 'bi-check2 text-success' : 'bi-link-45deg'"></i>{{ copiedLink ? 'Copié !' : 'Copier le lien' }}
+                                </button>
+                            </div>
+                        </div>
 
                         <div class="p-3 bg-light rounded-3 border small mb-3 vstack gap-1">
                             <div><strong>Vendeur :</strong> {{ product.seller?.name }} {{ product.seller?.city ? `(${product.seller.city})` : '' }}</div>

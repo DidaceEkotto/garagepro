@@ -9,6 +9,7 @@ import { computed, ref } from 'vue';
 const props = defineProps({
     garage: { type: Object, required: true },
     services: { type: Array, default: () => [] },
+    marketplaceProducts: { type: Array, default: () => [] },
     reviews: { type: Array, default: () => [] },
     countries: { type: Array, default: () => [] },
     defaultDialCode: { type: String, default: '+237' },
@@ -36,6 +37,12 @@ function prevLightbox() {
 function nextLightbox() {
     if (!galleryPhotos.value.length) return;
     lightboxIdx.value = (lightboxIdx.value + 1) % galleryPhotos.value.length;
+}
+
+function whatsappShareUrl() {
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    const text = `Découvrez ${props.garage.name}${props.garage.city ? ' (' + props.garage.city + ')' : ''} sur MboaCar : ${url}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
 async function copyShareLink() {
@@ -192,10 +199,14 @@ function scrollToSection(id) {
             <!-- En-tête titre + Partager (façon Airbnb) -->
             <div id="section-photos" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <h1 class="h3 fw-bold text-dark mb-0">{{ garage.name }}</h1>
-                <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-link text-dark text-decoration-none btn-sm fw-semibold d-inline-flex align-items-center gap-1" @click="copyShareLink">
-                        <i class="bi" :class="copiedShare ? 'bi-check2 text-success' : 'bi-upload'"></i>
-                        <span>{{ copiedShare ? 'Lien copié !' : 'Partager' }}</span>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <a :href="whatsappShareUrl()" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-whatsapp"></i>
+                        <span>Partager</span>
+                    </a>
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-1" @click="copyShareLink">
+                        <i class="bi" :class="copiedShare ? 'bi-check2 text-success' : 'bi-link-45deg'"></i>
+                        <span>{{ copiedShare ? 'Lien copié !' : 'Copier le lien' }}</span>
                     </button>
                     <a v-if="garage.phone" :href="`tel:${garage.phone}`" class="btn btn-outline-dark btn-sm rounded-pill px-3 fw-semibold">
                         <i class="bi bi-telephone me-1"></i>Appeler
@@ -406,6 +417,42 @@ function scrollToSection(id) {
                             <div class="col-6 d-flex align-items-center gap-2"><i class="bi bi-clock-history text-primary fs-5"></i><span>Rendez-vous sans attente</span></div>
                             <div v-if="garage.sos_enabled" class="col-6 d-flex align-items-center gap-2"><i class="bi bi-truck text-primary fs-5"></i><span>Intervention SOS Dépannage</span></div>
                             <div class="col-6 d-flex align-items-center gap-2"><i class="bi bi-geo-alt text-primary fs-5"></i><span>Position GPS vérifiée</span></div>
+                        </div>
+                    </section>
+
+                    <!-- Section Nos véhicules & pièces disponibles sur le Marketplace -->
+                    <section v-if="marketplaceProducts.length" id="section-boutique" class="pb-4 mb-4 border-bottom">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h2 class="h5 fw-bold text-dark mb-0">
+                                <i class="bi bi-shop text-primary me-2"></i>Nos véhicules &amp; pièces en vente ({{ marketplaceProducts.length }})
+                            </h2>
+                            <Link href="/marketplace" class="small fw-semibold text-decoration-none">
+                                Voir le Marketplace <i class="bi bi-arrow-right"></i>
+                            </Link>
+                        </div>
+                        <div class="row g-3">
+                            <div v-for="mp in marketplaceProducts" :key="mp.id" class="col-12 col-sm-6">
+                                <Link :href="`/marketplace/produit/${mp.slug || mp.id}`" class="card border rounded-4 overflow-hidden text-decoration-none text-dark h-100 shadow-sm">
+                                    <div class="position-relative bg-light" style="height: 150px;">
+                                        <img v-if="mp.primary_image" :src="mp.primary_image" :alt="mp.title" class="w-100 h-100" style="object-fit: cover;" loading="lazy" />
+                                        <div v-else class="w-100 h-100 d-flex align-items-center justify-content-center text-muted">
+                                            <i class="bi fs-2" :class="mp.listing_type === 'vehicle' ? 'bi-car-front-fill' : 'bi-box-seam'"></i>
+                                        </div>
+                                        <span class="badge position-absolute top-0 start-0 m-2" :class="mp.listing_type === 'vehicle' ? 'bg-success' : 'bg-primary'">
+                                            {{ mp.listing_type === 'vehicle' ? 'Voiture' : 'Pièce auto' }}
+                                        </span>
+                                    </div>
+                                    <div class="card-body p-3">
+                                        <div class="fw-bold small text-truncate mb-1">{{ mp.title }}</div>
+                                        <div v-if="mp.listing_type === 'vehicle' && mp.vehicle_specs" class="text-muted mb-1" style="font-size: 0.74rem;">
+                                            <span v-if="mp.vehicle_specs.year">{{ mp.vehicle_specs.year }}</span>
+                                            <span v-if="mp.vehicle_specs.mileage"> · {{ new Intl.NumberFormat('fr-FR').format(mp.vehicle_specs.mileage) }} km</span>
+                                            <span v-if="mp.vehicle_specs.transmission"> · {{ mp.vehicle_specs.transmission }}</span>
+                                        </div>
+                                        <div class="fw-bold text-primary">{{ new Intl.NumberFormat('fr-FR').format(mp.price) }} FCFA</div>
+                                    </div>
+                                </Link>
+                            </div>
                         </div>
                     </section>
 

@@ -438,6 +438,12 @@
                         <div class="h5 fw-bold text-danger mb-0">{{ $tenantCounts['expiring_7d'] }}</div>
                     </button>
                 </div>
+                <div class="col-6 col-md">
+                    <button type="button" wire:click="$set('tenantStatusFilter', 'inactive_7d')" class="card border-0 shadow-sm rounded-3 w-100 text-start p-2 {{ $tenantStatusFilter === 'inactive_7d' ? 'border border-secondary bg-secondary-subtle' : 'bg-white' }}">
+                        <div class="small text-muted"><i class="bi bi-person-exclamation text-secondary me-1"></i>À accompagner (7j+)</div>
+                        <div class="h5 fw-bold text-secondary mb-0">{{ $tenantCounts['inactive_7d'] ?? 0 }}</div>
+                    </button>
+                </div>
             </div>
 
             {{-- Barre de recherche & filtres --}}
@@ -460,6 +466,7 @@
                                 <option value="all">Tous les statuts</option>
                                 <option value="ambassador">Partenaires Ambassadeurs</option>
                                 <option value="expiring_7d">Échéance ≤ 7 jours (À relancer)</option>
+                                <option value="inactive_7d">À accompagner (inactifs 7j+ / jamais connectés)</option>
                                 <option value="active">Payants actifs</option>
                                 <option value="trialing">Essais gratuits</option>
                                 <option value="past_due">Impayés (délai de grâce)</option>
@@ -543,6 +550,13 @@
                                     </td>
                                     <td>
                                         <span class="badge {{ $statusBadge['class'] }}">{{ $statusBadge['label'] }}</span>
+                                        @if(!empty($meta['activity_badge']))
+                                            <div class="mt-1">
+                                                <span class="badge {{ $meta['activity_badge']['class'] }}" style="font-size: 0.7rem;">
+                                                    <i class="bi bi-activity me-1"></i>{{ $meta['activity_badge']['label'] }}
+                                                </span>
+                                            </div>
+                                        @endif
                                     </td>
                                     <td class="small">
                                         @if(!empty($meta['expires_at']))

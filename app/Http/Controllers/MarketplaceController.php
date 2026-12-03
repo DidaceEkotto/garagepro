@@ -44,6 +44,10 @@ class MarketplaceController extends Controller
         $vehicleModel = trim((string) $request->query('vehicle_model', ''));
         $vehicleYear = $request->query('vehicle_year');
         $listingType = (string) $request->query('listing_type', '');
+        $maxPrice = $request->query('max_price');
+        $fuel = trim((string) $request->query('fuel', ''));
+        $transmission = trim((string) $request->query('transmission', ''));
+        $city = trim((string) $request->query('city', ''));
         $sort = $request->query('sort', 'recent');
 
         $query = Product::withoutTenantScope()
@@ -94,6 +98,15 @@ class MarketplaceController extends Controller
                             });
                     })->orWhere('vehicle_compatibility', 'like', "%{$y}%");
                 });
+            })
+            ->when($maxPrice && is_numeric($maxPrice) && (int) $maxPrice > 0, fn ($q) => $q->where('price', '<=', (int) $maxPrice))
+            ->when($fuel !== '', fn ($q) => $q->where('vehicle_specs->fuel', strtolower($fuel)))
+            ->when($transmission !== '', fn ($q) => $q->where('vehicle_specs->transmission', strtolower($transmission)))
+            ->when($city !== '', function ($q) use ($city) {
+                $q->where(function ($sub) use ($city) {
+                    $sub->where('vehicle_specs->city', 'like', "%{$city}%")
+                        ->orWhereHas('tenant', fn ($t) => $t->where('city', 'like', "%{$city}%"));
+                });
             });
 
         match ($sort) {
@@ -109,34 +122,38 @@ class MarketplaceController extends Controller
             ->orderBy('name')
             ->get();
 
-        $hasActiveFilters = $search !== '' || $categoryId || $subCategoryId || $countryCode || $condition || $vehicleBrand !== '' || $vehicleModel !== '' || ($vehicleYear !== null && $vehicleYear !== '');
+        $hasActiveFilters = $search !== '' || $categoryId || $subCategoryId || $countryCode || $condition || $vehicleBrand !== '' || $vehicleModel !== '' || ($vehicleYear !== null && $vehicleYear !== '') || $listingType !== '' || ($maxPrice && is_numeric($maxPrice)) || $fuel !== '' || $transmission !== '' || $city !== '';
 
-        $bestSellers = Product::withoutTenantScope()
-            ->fromPublicTenant()
-            ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
-            ->withAvg('reviews', 'rating')
-            ->withCount('reviews')
-            ->withSum('orderItems as sold_quantity', 'quantity')
-            ->where('is_published', true)
-            ->orderByDesc('sold_quantity')
-            ->orderByDesc('views_count')
-            ->latest('id')
-            ->take(4)
-            ->get()
-            ->map(fn (Product $p) => $this->transformProduct($p))
-            ->values();
+        $bestSellers = $hasActiveFilters
+            ? collect()
+            : Product::withoutTenantScope()
+                ->fromPublicTenant()
+                ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
+                ->withAvg('reviews', 'rating')
+                ->withCount('reviews')
+                ->withSum('orderItems as sold_quantity', 'quantity')
+                ->where('is_published', true)
+                ->orderByDesc('sold_quantity')
+                ->orderByDesc('views_count')
+                ->latest('id')
+                ->take(4)
+                ->get()
+                ->map(fn (Product $p) => $this->transformProduct($p))
+                ->values();
 
-        $newProducts = Product::withoutTenantScope()
-            ->fromPublicTenant()
-            ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
-            ->withAvg('reviews', 'rating')
-            ->withCount('reviews')
-            ->where('is_published', true)
-            ->latest('id')
-            ->take(4)
-            ->get()
-            ->map(fn (Product $p) => $this->transformProduct($p))
-            ->values();
+        $newProducts = $hasActiveFilters
+            ? collect()
+            : Product::withoutTenantScope()
+                ->fromPublicTenant()
+                ->with(['category', 'subCategory', 'tenant:id,name,city,country', 'country:code,name'])
+                ->withAvg('reviews', 'rating')
+                ->withCount('reviews')
+                ->where('is_published', true)
+                ->latest('id')
+                ->take(4)
+                ->get()
+                ->map(fn (Product $p) => $this->transformProduct($p))
+                ->values();
 
         $banners = MarketplaceBanner::active()
             ->latest('id')
@@ -178,6 +195,10 @@ class MarketplaceController extends Controller
                 'vehicle_model' => $vehicleModel,
                 'vehicle_year' => $vehicleYear ?: '',
                 'listing_type' => $listingType,
+                'max_price' => $maxPrice ?: '',
+                'fuel' => $fuel,
+                'transmission' => $transmission,
+                'city' => $city,
                 'sort' => $sort,
             ],
         ]);

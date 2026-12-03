@@ -80,6 +80,33 @@ class PublicGarageController extends Controller
 
         $defaultDialCode = Country::where('code', $tenant->country ?: 'CM')->value('dial_code') ?? '+237';
 
+        $marketplaceProducts = \App\Models\Product::withoutTenantScope()
+            ->where('tenant_id', $tenant->id)
+            ->where('is_published', true)
+            ->where('stock_quantity', '>', 0)
+            ->latest('id')
+            ->take(12)
+            ->get()
+            ->map(function (\App\Models\Product $p) {
+                $imgs = is_array($p->images) ? $p->images : [];
+                $primaryImage = ! empty($imgs)
+                    ? route('marketplace.product.image', ['product' => $p->id, 'index' => 0])
+                    : null;
+
+                return [
+                    'id' => $p->id,
+                    'slug' => $p->slug,
+                    'listing_type' => $p->listing_type ?: \App\Models\Product::TYPE_PART,
+                    'title' => $p->title,
+                    'condition' => $p->condition,
+                    'price' => (int) $p->price,
+                    'vehicle_specs' => $p->vehicle_specs,
+                    'primary_image' => $primaryImage,
+                ];
+            })
+            ->values()
+            ->all();
+
         return Inertia::render('Public/GarageShow', [
             'garage' => [
                 'id' => $tenant->id,
@@ -105,6 +132,7 @@ class PublicGarageController extends Controller
                 'reviews_count' => $reviewsCount,
             ],
             'services' => $services,
+            'marketplaceProducts' => $marketplaceProducts,
             'reviews' => $latestReviews,
             'countries' => $countries,
             'defaultDialCode' => $defaultDialCode,

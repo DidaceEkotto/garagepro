@@ -972,4 +972,85 @@ class RoleAndOwnerAccessTest extends TestCase
             ->assertOk()
             ->assertSee('onboarding', false);
     }
+
+    public function test_garage_marketplace_showcase_vehicle_filters_and_admin_inactive_filter(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Auto Parc Douala',
+            'slug' => 'auto-parc-douala',
+            'email' => 'autoparc@example.com',
+            'city' => 'Douala',
+            'phone' => '+237699445566',
+            'b2b_directory_visible' => true,
+            'status' => Tenant::STATUS_ACTIVE,
+            'subscription_ends_at' => now()->addDays(30),
+        ]);
+
+        $cat = \App\Models\Category::create([
+            'tenant_id' => null,
+            'name' => 'Véhicules Parc Test',
+            'slug' => 'vehicules-parc-test',
+            'is_active' => true,
+        ]);
+
+        \App\Models\Product::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'category_id' => $cat->id,
+            'listing_type' => 'vehicle',
+            'title' => 'Toyota Land Cruiser Diesel Auto',
+            'slug' => 'toyota-land-cruiser-diesel-auto',
+            'vehicle_brand' => 'Toyota',
+            'vehicle_model' => 'Land Cruiser',
+            'condition' => 'occasion',
+            'price' => 18000000,
+            'stock_quantity' => 1,
+            'country_code' => 'CM',
+            'is_published' => true,
+            'vehicle_specs' => ['year' => 2021, 'mileage' => 45000, 'fuel' => 'diesel', 'transmission' => 'automatique', 'city' => 'Douala'],
+        ]);
+
+        \App\Models\Product::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'category_id' => $cat->id,
+            'listing_type' => 'vehicle',
+            'title' => 'Suzuki Swift Essence Manuelle',
+            'slug' => 'suzuki-swift-essence-manuelle',
+            'vehicle_brand' => 'Suzuki',
+            'vehicle_model' => 'Swift',
+            'condition' => 'occasion',
+            'price' => 4500000,
+            'stock_quantity' => 1,
+            'country_code' => 'CM',
+            'is_published' => true,
+            'vehicle_specs' => ['year' => 2019, 'mileage' => 60000, 'fuel' => 'essence', 'transmission' => 'manuelle', 'city' => 'Yaoundé'],
+        ]);
+
+        // 1. La vitrine /garage/{slug} expose les véhicules & pièces publiés du pro
+        $this->get('/garage/auto-parc-douala')
+            ->assertOk()
+            ->assertSee('marketplaceProducts', false)
+            ->assertSee('Toyota Land Cruiser Diesel Auto', false)
+            ->assertSee('Suzuki Swift Essence Manuelle', false);
+
+        // 2. Filtres avancés Voitures sur /marketplace (budget max + boîte + carburant + ville)
+        $this->get('/marketplace?listing_type=vehicle&max_price=6000000&fuel=essence&transmission=manuelle&city=Yaound')
+            ->assertOk()
+            ->assertSee('Suzuki Swift Essence Manuelle', false)
+            ->assertDontSee('Toyota Land Cruiser Diesel Auto', false);
+
+        // 3. Filtre Admin "À accompagner (inactifs 7j+)" sur /admin/garages
+        $admin = \App\Models\Admin::create([
+            'name' => 'Admin Activité',
+            'email' => 'admin-activite@example.com',
+            'role' => \App\Models\Admin::ROLE_SUPER_ADMIN,
+            'password' => \Illuminate\Support\Facades\Hash::make('AdminPass123!'),
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin, 'admin')
+            ->get('/admin/garages')
+            ->assertOk()
+            ->assertSee('Jamais connecté', false)
+            ->assertSee('À accompagner', false);
+    }
 }

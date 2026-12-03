@@ -117,6 +117,15 @@ function createCreditNote(id) {
     });
 }
 
+function invoiceWhatsappUrl(inv) {
+    const raw = (inv.customer?.whatsapp_phone || inv.customer?.phone || '').replace(/\D/g, '');
+    if (!raw) return null;
+    const due = Math.max(0, Number(inv.total_ttc || 0) - Number(inv.paid_amount || 0));
+    const fmtDue = new Intl.NumberFormat('fr-FR').format(due);
+    const text = `Bonjour ${inv.customer?.name || ''}, nous vous rappelons aimablement que votre facture ${inv.invoice_number} présente un solde restant de ${fmtDue} FCFA. Merci pour votre règlement !`;
+    return `https://wa.me/${raw}?text=${encodeURIComponent(text)}`;
+}
+
 function remindInvoice(id) {
     askConfirm({
         title: 'Relancer le client',
@@ -204,6 +213,16 @@ function submitClosure() {
                                 <td class="text-end text-nowrap">
                                     <button v-if="inv.type === 'facture' && inv.status !== 'payee'" type="button" class="btn btn-outline-success btn-sm me-1" @click="openPay(inv)">Encaisser</button>
                                     <button v-if="inv.type === 'facture' && inv.status !== 'payee'" type="button" class="btn btn-outline-secondary btn-sm me-1" @click="openInstallmentPlan(inv)">Échéancier</button>
+                                    <a
+                                        v-if="inv.type === 'facture' && inv.status !== 'payee' && invoiceWhatsappUrl(inv)"
+                                        :href="invoiceWhatsappUrl(inv)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="btn btn-success btn-sm me-1"
+                                        title="Relancer directement sur WhatsApp"
+                                    >
+                                        <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                                    </a>
                                     <button v-if="inv.type === 'facture' && inv.status !== 'payee' && inv.customer?.email" type="button" class="btn btn-outline-info btn-sm me-1" @click="remindInvoice(inv.id)">
                                         <i class="bi bi-envelope-paper me-1"></i>Relancer
                                     </button>

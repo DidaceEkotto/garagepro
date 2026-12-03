@@ -31,6 +31,10 @@ const vehicleFilter = reactive({
     vehicle_brand: props.filters?.vehicle_brand || '',
     vehicle_model: props.filters?.vehicle_model || '',
     vehicle_year: props.filters?.vehicle_year || '',
+    max_price: props.filters?.max_price || '',
+    fuel: props.filters?.fuel || '',
+    transmission: props.filters?.transmission || '',
+    city: props.filters?.city || '',
 });
 
 function applyVehicleFilter() {
@@ -39,6 +43,10 @@ function applyVehicleFilter() {
         vehicle_brand: vehicleFilter.vehicle_brand || undefined,
         vehicle_model: vehicleFilter.vehicle_model || undefined,
         vehicle_year: vehicleFilter.vehicle_year || undefined,
+        max_price: vehicleFilter.max_price || undefined,
+        fuel: vehicleFilter.fuel || undefined,
+        transmission: vehicleFilter.transmission || undefined,
+        city: vehicleFilter.city || undefined,
     }, { preserveScroll: true });
 }
 
@@ -166,6 +174,36 @@ function fmt(n) {
                                 Réinitialiser
                             </Link>
                         </div>
+
+                        <!-- Filtres avancés dédiés aux Voitures à vendre -->
+                        <template v-if="filters?.listing_type === 'vehicle'">
+                            <div class="col-6 col-md-3 mt-2">
+                                <label class="form-label small fw-semibold mb-1"><i class="bi bi-cash-coin text-success me-1"></i>Budget max (FCFA)</label>
+                                <input v-model="vehicleFilter.max_price" type="number" min="0" step="100000" class="form-control form-control-sm" placeholder="Ex: 10000000" />
+                            </div>
+                            <div class="col-6 col-md-3 mt-2">
+                                <label class="form-label small fw-semibold mb-1">Boîte de vitesses</label>
+                                <select v-model="vehicleFilter.transmission" class="form-select form-select-sm">
+                                    <option value="">Toutes</option>
+                                    <option value="automatique">Automatique</option>
+                                    <option value="manuelle">Manuelle</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3 mt-2">
+                                <label class="form-label small fw-semibold mb-1">Carburant</label>
+                                <select v-model="vehicleFilter.fuel" class="form-select form-select-sm">
+                                    <option value="">Tous</option>
+                                    <option value="essence">Essence</option>
+                                    <option value="diesel">Diesel</option>
+                                    <option value="hybride">Hybride</option>
+                                    <option value="electrique">Électrique</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3 mt-2">
+                                <label class="form-label small fw-semibold mb-1">Ville</label>
+                                <input v-model="vehicleFilter.city" type="text" class="form-control form-control-sm" placeholder="Ex: Douala, Yaoundé..." />
+                            </div>
+                        </template>
                     </form>
                 </div>
             </div>
