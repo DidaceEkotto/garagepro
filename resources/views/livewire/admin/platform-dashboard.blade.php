@@ -1249,6 +1249,35 @@
                 </p>
             </div>
 
+            {{-- Sauvegarde sécurisée de la base de données (réservée au Super-Admin) --}}
+            @if(auth('admin')->user()?->role === \App\Models\Admin::ROLE_SUPER_ADMIN)
+                <div class="card border-0 shadow-sm rounded-4 mb-4" style="border-left: 4px solid #059669 !important;">
+                    <div class="card-body p-3 p-md-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div>
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                    <i class="bi bi-database-lock me-1"></i>Super-Admin uniquement
+                                </span>
+                                <h2 class="h6 fw-bold mb-0 text-dark">Sauvegarde sécurisée de la base de données</h2>
+                            </div>
+                            <p class="text-muted small mb-2">
+                                Télécharge un dump SQL complet compressé (<code>.sql.gz</code>) en direct sans jamais écrire de fichier dans <code>public/</code>. Chaque téléchargement est journalisé dans l'AuditLog.
+                            </p>
+                            <div class="small text-muted">
+                                <i class="bi bi-terminal me-1"></i>Tâche Cron quotidienne LWS (rotation 14 jours hors webroot) :
+                                <code class="bg-light px-2 py-1 rounded border text-dark">php artisan mboacar:backup-db --keep=14</code>
+                            </div>
+                        </div>
+                        <form method="POST" action="{{ route('admin.security.backup_download') }}" class="flex-shrink-0">
+                            @csrf
+                            <button type="submit" class="btn btn-success fw-semibold shadow-sm px-3">
+                                <i class="bi bi-cloud-arrow-down-fill me-2"></i>Télécharger la sauvegarde (.sql.gz)
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            @endif
+
             {{-- KPIs sécurité --}}
             <div class="row g-3 mb-4">
                 <div class="col-md-4">

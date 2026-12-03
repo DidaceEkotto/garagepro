@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureTenantOwner;
 use App\Http\Controllers\Admin\AdminAuthController;
+use App\Http\Controllers\Admin\AdminDatabaseBackupController;
 use App\Http\Controllers\Admin\AdminTenantHistoryController;
 use App\Http\Controllers\Auth\PasswordResetOtpController;
 use App\Http\Controllers\Auth\TenantAuthController;
@@ -756,6 +757,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/conditions-utilisation', fn () => view('admin.dashboard', ['section' => 'terms']))->name('terms');
         Route::get('/politique-confidentialite', fn () => view('admin.dashboard', ['section' => 'privacy']))->name('privacy');
         Route::get('/securite', fn () => view('admin.dashboard', ['section' => 'security']))->name('security');
+        Route::post('/securite/backup-bdd', [AdminDatabaseBackupController::class, 'download'])
+            ->middleware('throttle:5,10')
+            ->name('security.backup_download');
         Route::get('/administrateurs', fn () => view('admin.dashboard', ['section' => 'admins']))->name('admins');
         Route::get('/parametres', fn () => view('admin.dashboard', ['section' => 'settings']))->name('settings');
         Route::get('/profil', fn () => view('admin.dashboard', ['section' => 'profile']))->name('profile');

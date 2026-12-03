@@ -1154,4 +1154,61 @@ class RoleAndOwnerAccessTest extends TestCase
             'recipient_type' => \App\Models\PlatformMessage::TYPE_ADMIN,
         ]);
     }
+
+    public function test_super_admin_secure_database_backup_download_and_artisan_command(): void
+    {
+        $superAdmin = \App\Models\Admin::create([
+            'name' => 'Super Admin Backup',
+            'email' => 'superadmin-backup@example.com',
+            'role' => \App\Models\Admin::ROLE_SUPER_ADMIN,
+            'password' => \Illuminate\Support\Facades\Hash::make('AdminPass123!'),
+            'is_active' => true,
+        ]);
+
+        $moderator = \App\Models\Admin::create([
+            'name' => 'Modérateur Backup',
+            'email' => 'moderator-backup@example.com',
+            'role' => \App\Models\Admin::ROLE_MODERATOR,
+            'password' => \Illuminate\Support\Facades\Hash::make('AdminPass123!'),
+            'is_active' => true,
+        ]);
+
+        // 1. Invité bloqué
+        $this->post('/admin/securite/backup-bdd')->assertRedirect('/admin/login');
+
+        // 2. Non Super-Admin (modérateur) bloqué (403)
+        $this->actingAs($moderator, 'admin')
+            ->post('/admin/securite/backup-bdd')
+            ->assertForbidden();
+
+        // 3. Super-Admin voit la carte dans /admin/securite et télécharge un .sql.gz valide + AuditLog
+        $this->actingAs($superAdmin, 'admin')
+            ->get('/admin/securite')
+            ->assertOk()
+            ->assertSee('Sauvegarde sécurisée de la base de données', false);
+
+        $response = $this->actingAs($superAdmin, 'admin')
+            ->post('/admin/securite/backup-bdd');
+        $response->assertOk();
+        $this->assertStringContainsString('application/gzip', (string) $response->headers->get('Content-Type'));
+
+        $gzBytes = $response->streamedContent();
+        $decodedSql = gzdecode($gzBytes);
+        $this->assertIsString($decodedSql);
+        $this->assertStringContainsString('MboaCar Database Backup', $decodedSql);
+        $this->assertStringContainsString('tenants', $decodedSql);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'admin.database_backup_downloaded',
+            'actor_id' => $superAdmin->id,
+        ]);
+
+        // 4. Commande Artisan mboacar:backup-db écrit une archive hors webroot avec rotation
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $this->artisan('mboacar:backup-db', ['--keep' => 14])
+            ->assertExitCode(0);
+        $files = \Illuminate\Support\Facades\Storage::disk('local')->files('backups');
+        $this->assertCount(1, $files);
+        $this->assertStringEndsWith('.sql.gz', $files[0]);
+    }
 }
