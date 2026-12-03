@@ -1124,20 +1124,20 @@ class RoleAndOwnerAccessTest extends TestCase
             ->assertOk()
             ->assertSee('"is_verified_pro":true', false);
 
-        // 2. Affiche QR Code comptoir garage + Fiche pare-brise A4 voiture
+        // 2. Affiche QR Code comptoir garage + Fiche pare-brise A4 voiture (QR généré localement via qrcode)
         $base = "http://{$tenant->slug}.".config('garagepro.tenant_base_domain', 'garagepro.app');
         $this->actingAs($owner, 'web')
             ->get("{$base}/parametres-espace/affiche-qr")
             ->assertOk()
-            ->assertSee('Garage Vérifié QR', false)
-            ->assertSee('api.qrserver.com', false);
+            ->assertSee('GarageQrPoster', false)
+            ->assertSee('garage-verifie-qr', false);
 
         $this->actingAs($owner, 'web')
             ->get("{$base}/marketplace-gestion/produits/{$vehicle->id}/fiche-pare-brise")
             ->assertOk()
+            ->assertSee('VehicleWindshield', false)
             ->assertSee('Mercedes C300 2020 QR', false)
-            ->assertSee('16 500 000', false)
-            ->assertSee('api.qrserver.com', false);
+            ->assertSee('16500000', false);
 
         // 3. Capture de leads acheteurs (Pièce ou Voiture introuvable)
         $this->post('/marketplace/demande-recherche', [

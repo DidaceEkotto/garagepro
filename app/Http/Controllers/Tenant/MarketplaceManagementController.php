@@ -548,16 +548,37 @@ class MarketplaceManagementController extends Controller
         return back()->with('success', "Annonce « {$product->title} » marquée comme vendue.");
     }
 
-    public function windshieldSheet(Product $product, TenantContext $tenantContext): \Illuminate\View\View
+    public function windshieldSheet(Product $product, TenantContext $tenantContext): Response
     {
         $tenant = $tenantContext->getTenant();
         abort_unless($tenant && (int) $product->tenant_id === (int) $tenant->id, 403);
 
         $publicUrl = route('marketplace.show', ['product' => $product->slug ?: $product->id]);
+        $imgs = is_array($product->images) ? $product->images : [];
+        $primaryImage = ! empty($imgs)
+            ? route('marketplace.product.image', ['product' => $product->id, 'index' => 0])
+            : null;
 
-        return view('print.vehicle-windshield', [
-            'product' => $product,
-            'tenant' => $tenant,
+        return Inertia::render('Tenant/Marketplace/VehicleWindshield', [
+            'product' => [
+                'id' => $product->id,
+                'slug' => $product->slug,
+                'title' => $product->title,
+                'condition' => $product->condition,
+                'price' => (int) $product->price,
+                'description' => $product->description,
+                'vehicle_year_from' => $product->vehicle_year_from,
+                'vehicle_specs' => $product->vehicle_specs ?? [],
+                'primary_image' => $primaryImage,
+            ],
+            'tenant' => [
+                'name' => $tenant->name,
+                'slug' => $tenant->slug,
+                'city' => $tenant->city,
+                'address' => $tenant->address,
+                'phone' => $tenant->phone,
+                'is_verified_pro' => $tenant->isVerifiedPro(),
+            ],
             'publicUrl' => $publicUrl,
         ]);
     }
