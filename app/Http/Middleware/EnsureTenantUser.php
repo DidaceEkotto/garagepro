@@ -23,6 +23,22 @@ class EnsureTenantUser
     public function handle(Request $request, Closure $next): Response
     {
         if (! $this->tenantContext->check()) {
+            // Évite une 404 au lancement d'une PWA déjà installée sur le domaine principal avec l'ancien start_url (/tableau-de-bord)
+            if ($request->isMethod('GET') && $request->is('tableau-de-bord')) {
+                $user = Auth::guard('web')->user();
+                if ($user && $user->tenant_id) {
+                    $userTenant = Tenant::find($user->tenant_id);
+                    if ($userTenant && $userTenant->status !== Tenant::STATUS_SUSPENDED) {
+                        $baseDomain = config('garagepro.tenant_base_domain', 'mboacar.com');
+                        $scheme = $request->isSecure() || app()->isProduction() ? 'https' : 'http';
+
+                        return redirect()->away("{$scheme}://{$userTenant->slug}.{$baseDomain}/tableau-de-bord");
+                    }
+                }
+
+                return redirect()->route('home');
+            }
+
             abort(404, 'Sous-domaine garage requis.');
         }
 

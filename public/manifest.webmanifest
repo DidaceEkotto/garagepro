@@ -2,7 +2,7 @@
   "name": "MboaCar — ERP Automobile",
   "short_name": "MboaCar",
   "description": "Gestion de garages, centres de visite technique et assurances auto — utilisable même hors ligne.",
-  "start_url": "/tableau-de-bord",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0f172a",

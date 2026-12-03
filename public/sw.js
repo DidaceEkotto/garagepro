@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'mboacar-pwa-v3';
+const CACHE_VERSION = 'mboacar-pwa-v4';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_VERSION}-pages`;
 const INERTIA_CACHE = `${CACHE_VERSION}-inertia`;

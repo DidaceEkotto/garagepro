@@ -1211,4 +1211,16 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertCount(1, $files);
         $this->assertStringEndsWith('.sql.gz', $files[0]);
     }
+
+    public function test_pwa_manifest_starts_at_root_and_main_domain_dashboard_redirects_cleanly(): void
+    {
+        $manifest = json_decode((string) file_get_contents(public_path('manifest.webmanifest')), true);
+        $this->assertIsArray($manifest);
+        $this->assertSame('/', $manifest['start_url'] ?? null);
+
+        // Un visiteur ouvrant une ancienne PWA pointant sur /tableau-de-bord (domaine principal) est redirigé vers / au lieu d'une 404
+        $baseDomain = config('garagepro.tenant_base_domain', 'mboacar.com');
+        $this->get("http://{$baseDomain}/tableau-de-bord")
+            ->assertRedirect("http://{$baseDomain}");
+    }
 }
