@@ -43,6 +43,7 @@ class User extends Authenticatable
         'must_change_password',
         'failed_login_attempts',
         'locked_until',
+        'last_active_at',
         'two_factor_secret',
         'two_factor_confirmed_at',
     ];
@@ -64,6 +65,7 @@ class User extends Authenticatable
             'must_change_password' => 'boolean',
             'failed_login_attempts' => 'integer',
             'locked_until' => 'datetime',
+            'last_active_at' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
         ];
     }

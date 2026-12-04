@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\AuditLog;
 use App\Models\Tenant;
 use App\Services\AppointmentReminderService;
 use App\Services\HrAttendanceAlertService;
@@ -10,6 +11,7 @@ use App\Services\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -70,6 +72,31 @@ class EnsureTenantUser
             return redirect()->route('tenant.login')->withErrors([
                 'email' => 'Votre compte a été désactivé par le gérant de votre établissement. Veuillez le contacter.',
             ]);
+        }
+
+        // Déconnexion automatique sans cron/job si aucune connexion/activité depuis plus de 14 jours
+        if ($user->last_active_at && $user->last_active_at->lt(now()->subDays(14))) {
+            $user->forceFill(['remember_token' => Str::random(60)])->saveQuietly();
+            AuditLog::record(
+                action: 'auth.session_expired_14d_inactivity',
+                subject: $user,
+                actor: $user,
+                tenantId: $user->tenant_id,
+                request: $request
+            );
+            Auth::guard('web')->logout();
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            return redirect()->route('tenant.login')->withErrors([
+                'email' => 'Votre session a expiré automatiquement après 14 jours sans connexion. Veuillez vous reconnecter.',
+            ]);
+        }
+
+        if (! $user->last_active_at || $user->last_active_at->lt(now()->subMinutes(5))) {
+            $user->forceFill(['last_active_at' => now()])->saveQuietly();
         }
 
         if ($user->must_change_password

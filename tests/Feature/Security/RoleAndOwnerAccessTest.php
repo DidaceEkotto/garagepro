@@ -1460,4 +1460,40 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertStringContainsString('text/csv', (string) $csv->headers->get('Content-Type'));
         $this->assertStringContainsString('FAC-2026-99001', $csv->streamedContent());
     }
+
+    public function test_login_is_always_persistent_and_auto_disconnects_after_14_days_inactivity(): void
+    {
+        [$tenant, $owner] = $this->createGarageTeam();
+        $base = 'http://garage-perm-pro.mboacar.com';
+
+        // 1. Connexion sans envoyer remember=true -> remember_token + last_active_at renseignés automatiquement
+        $this->post("{$base}/connexion", [
+            'email' => $owner->email,
+            'password' => 'Password123!',
+        ])->assertRedirect("{$base}/tableau-de-bord");
+
+        $owner->refresh();
+        $this->assertNotNull($owner->remember_token);
+        $this->assertNotNull($owner->last_active_at);
+        $originalRemember = $owner->remember_token;
+
+        // 2. Actif à J+13 (moins de 14 jours) -> reste connecté et last_active_at rafraîchi
+        $owner->forceFill(['last_active_at' => now()->subDays(13)])->saveQuietly();
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/tableau-de-bord")
+            ->assertOk();
+
+        $owner->refresh();
+        $this->assertTrue($owner->last_active_at->greaterThan(now()->subMinute()));
+
+        // 3. Inactif depuis plus de 14 jours (J+15) -> déconnexion automatique sans cron/job + rotation remember_token
+        $owner->forceFill(['last_active_at' => now()->subDays(15)])->saveQuietly();
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/tableau-de-bord")
+            ->assertRedirect("{$base}/connexion")
+            ->assertSessionHasErrors('email');
+
+        $this->assertGuest('web');
+        $this->assertNotSame($originalRemember, $owner->fresh()->remember_token);
+    }
 }

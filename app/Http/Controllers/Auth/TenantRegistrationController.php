@@ -569,6 +569,7 @@ class TenantRegistrationController extends Controller
             ]);
         }
 
+        $user->forceFill(['last_active_at' => now()])->saveQuietly();
         Auth::guard('web')->login($user, true);
         $request->session()->regenerate();
         $request->session()->put('active_tenant_id', $record->tenant_id);

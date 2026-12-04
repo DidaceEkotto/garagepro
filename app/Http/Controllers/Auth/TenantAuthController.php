@@ -128,9 +128,10 @@ class TenantAuthController extends Controller
         $user->update([
             'failed_login_attempts' => 0,
             'locked_until' => null,
+            'last_active_at' => now(),
         ]);
 
-        Auth::guard('web')->login($user, $request->boolean('remember'));
+        Auth::guard('web')->login($user, true);
         $request->session()->regenerate();
         $request->session()->put('active_tenant_id', $user->tenant_id);
 

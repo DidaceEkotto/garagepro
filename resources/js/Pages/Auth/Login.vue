@@ -49,7 +49,6 @@ const countdownFormatted = computed(() => {
 const form = useForm({
     email: '',
     password: '',
-    remember: false,
 });
 
 watch(
@@ -182,11 +181,7 @@ function submit() {
                             <div v-if="form.errors.password" class="invalid-feedback d-block">{{ form.errors.password }}</div>
                         </div>
 
-                        <div class="mb-4 d-flex justify-content-between align-items-center">
-                            <div class="form-check mb-0">
-                                <input id="remember" v-model="form.remember" type="checkbox" class="form-check-input" :disabled="isBlocked" />
-                                <label for="remember" class="form-check-label small">{{ t('auth.rememberMe') }}</label>
-                            </div>
+                        <div class="mb-4 d-flex justify-content-end align-items-center">
                             <Link href="/mot-de-passe-oublie" class="small text-decoration-none fw-semibold text-primary">
                                 {{ t('layoutExtra.forgotPassword') }}
                             </Link>
