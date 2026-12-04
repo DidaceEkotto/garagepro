@@ -84,7 +84,7 @@ class ProfessionalController extends Controller
             'name' => ['required', 'string', 'min:2', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:150', Rule::unique('users', 'email')],
             'phone' => ['nullable', 'string', 'max:50'],
-            'password' => ['required', 'string', 'min:8', 'max:255'],
+            'password' => ['required', 'string', 'min:8', 'max:255', 'confirmed'],
             'role' => ['required', Rule::in(['gerant', 'receptionniste', 'chef_atelier', 'mecanicien', 'magasinier', 'comptable'])],
             'agency_id' => ['required', 'integer', Rule::exists('agencies', 'id')->where('tenant_id', $tenantId)],
             'gender' => ['required', Rule::in(['M', 'F'])],

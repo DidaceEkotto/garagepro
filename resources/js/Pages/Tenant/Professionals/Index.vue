@@ -21,6 +21,7 @@ const props = defineProps({
 });
 
 const showPassword = ref(false);
+const showPasswordConfirmation = ref(false);
 
 const allMenuKeys = computed(() =>
     (props.menuCatalog || []).flatMap((g) => (g.items || []).map((i) => i.key))
@@ -44,6 +45,7 @@ const form = useForm({
     commission_rate: 5,
     photo: null,
     password: '',
+    password_confirmation: '',
     has_custom_menus: true,
     allowed_menus: defaultMenusFor('mecanicien'),
 });
@@ -76,11 +78,20 @@ function applyRolePreset(targetForm) {
     targetForm.allowed_menus = defaultMenusFor(targetForm.role);
 }
 
+const passwordMismatch = computed(() =>
+    Boolean(form.password_confirmation) && form.password !== form.password_confirmation
+);
+
 function createProfessional() {
+    if (form.password !== form.password_confirmation) {
+        form.setError('password_confirmation', 'Les mots de passe ne correspondent pas.');
+        return;
+    }
+    form.clearErrors('password_confirmation');
     form.post('/professionnels', {
         forceFormData: true,
         onSuccess: () => {
-            form.reset('name', 'email', 'phone', 'birth_date', 'birth_place', 'photo', 'password');
+            form.reset('name', 'email', 'phone', 'birth_date', 'birth_place', 'photo', 'password', 'password_confirmation');
             form.allowed_menus = defaultMenusFor(form.role);
             const modalEl = document.getElementById('modalAddProfessional');
             if (modalEl && window.bootstrap) {
@@ -388,20 +399,42 @@ function resetPassword(p) {
                     </div>
                 </div>
 
-                <div class="mb-4">
-                    <label class="form-label small">Mot de passe initial</label>
-                    <div class="input-group">
-                        <input
-                            v-model="form.password"
-                            :type="showPassword ? 'text' : 'password'"
-                            class="form-control"
-                            :class="{ 'is-invalid': form.errors.password }"
-                            required
-                        />
-                        <button type="button" class="btn btn-outline-secondary" @click="showPassword = !showPassword">
-                            <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
-                        </button>
-                        <div v-if="form.errors.password" class="invalid-feedback">{{ form.errors.password }}</div>
+                <div class="row g-3 mb-4">
+                    <div class="col-md-6">
+                        <label class="form-label small">Mot de passe initial</label>
+                        <div class="input-group">
+                            <input
+                                v-model="form.password"
+                                :type="showPassword ? 'text' : 'password'"
+                                class="form-control"
+                                :class="{ 'is-invalid': form.errors.password }"
+                                minlength="8"
+                                required
+                            />
+                            <button type="button" class="btn btn-outline-secondary" @click="showPassword = !showPassword">
+                                <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+                            </button>
+                            <div v-if="form.errors.password" class="invalid-feedback">{{ form.errors.password }}</div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Confirmer le mot de passe</label>
+                        <div class="input-group">
+                            <input
+                                v-model="form.password_confirmation"
+                                :type="showPasswordConfirmation ? 'text' : 'password'"
+                                class="form-control"
+                                :class="{ 'is-invalid': passwordMismatch || form.errors.password_confirmation }"
+                                minlength="8"
+                                required
+                            />
+                            <button type="button" class="btn btn-outline-secondary" @click="showPasswordConfirmation = !showPasswordConfirmation">
+                                <i :class="showPasswordConfirmation ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+                            </button>
+                            <div v-if="passwordMismatch || form.errors.password_confirmation" class="invalid-feedback">
+                                {{ form.errors.password_confirmation || 'Les mots de passe ne correspondent pas.' }}
+                            </div>
+                        </div>
                     </div>
                 </div>
 

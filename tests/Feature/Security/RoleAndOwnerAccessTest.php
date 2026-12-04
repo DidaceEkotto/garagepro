@@ -1273,6 +1273,7 @@ class RoleAndOwnerAccessTest extends TestCase
                 'email' => 'commercial-menus@example.com',
                 'phone' => '699123456',
                 'password' => 'SecretPass123!',
+                'password_confirmation' => 'SecretPass123!',
                 'role' => 'mecanicien',
                 'agency_id' => $agency->id,
                 'gender' => 'M',

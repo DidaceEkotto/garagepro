@@ -54,6 +54,7 @@ class HrAndAfterSalesTest extends TestCase
                 'base_salary' => 150000,
                 'commission_rate' => 5.0,
                 'password' => 'Secret123!',
+                'password_confirmation' => 'Secret123!',
             ])
             ->assertSessionHas('success');
 

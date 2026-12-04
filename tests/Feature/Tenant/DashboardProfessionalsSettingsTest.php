@@ -47,6 +47,22 @@ class DashboardProfessionalsSettingsTest extends TestCase
             ->get('http://design.mboacar.com/tableau-de-bord')
             ->assertStatus(200);
 
+        // La création échoue si la confirmation du mot de passe ne correspond pas
+        $this->actingAs($gerant, 'web')
+            ->post('http://design.mboacar.com/professionnels', [
+                'name' => 'Paul Mécanicien',
+                'email' => 'paul-mismatch@design.cm',
+                'phone' => '699112233',
+                'role' => 'mecanicien',
+                'agency_id' => $agency->id,
+                'gender' => 'M',
+                'marital_status' => 'marie',
+                'base_salary' => 180000,
+                'password' => 'Secret123!',
+                'password_confirmation' => 'WrongConfirm123!',
+            ])
+            ->assertSessionHasErrors('password');
+
         // Ajout d'un professionnel (mécanicien) avec fiche RH complète et photo facultative
         $photo = UploadedFile::fake()->image('meca.jpg', 150, 150);
         $this->actingAs($gerant, 'web')
@@ -64,6 +80,7 @@ class DashboardProfessionalsSettingsTest extends TestCase
                 'commission_rate' => 5.0,
                 'photo' => $photo,
                 'password' => 'Secret123!',
+                'password_confirmation' => 'Secret123!',
             ])
             ->assertSessionHas('success');
 
