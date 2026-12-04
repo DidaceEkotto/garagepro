@@ -1,17 +1,48 @@
 <script setup>
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
-import { Head, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { Head, router, useForm } from '@inertiajs/vue3';
+import { computed, reactive, ref } from 'vue';
 
 const props = defineProps({
     stats: Object,
     monthlyComparison: { type: Array, default: () => [] },
     expenses: { type: Array, default: () => [] },
     agencies: { type: Array, default: () => [] },
+    customers: { type: Array, default: () => [] },
+    caFilters: { type: Object, default: () => ({ from: '', to: '', customer_id: '', payment_status: 'all' }) },
+    caSummary: { type: Object, default: () => ({ invoices_count: 0, total_billed: 0, total_paid: 0, total_due: 0 }) },
+    caByCustomer: { type: Array, default: () => [] },
+    agedBalance: { type: Array, default: () => [] },
+    agedBuckets: { type: Object, default: () => ({ '0_30': 0, '31_60': 0, '61_90': 0, over_90: 0 }) },
     liveCashSessions: { type: Array, default: () => [] },
     cashClosuresHistory: { type: Array, default: () => [] },
     repairOrderMargins: { type: Array, default: () => [] },
+});
+
+const caFilterForm = reactive({
+    from: props.caFilters?.from || '',
+    to: props.caFilters?.to || '',
+    customer_id: props.caFilters?.customer_id || '',
+    payment_status: props.caFilters?.payment_status || 'all',
+});
+
+function applyCaFilter() {
+    router.get('/rapports', {
+        from: caFilterForm.from || undefined,
+        to: caFilterForm.to || undefined,
+        customer_id: caFilterForm.customer_id || undefined,
+        payment_status: caFilterForm.payment_status !== 'all' ? caFilterForm.payment_status : undefined,
+    }, { preserveScroll: true });
+}
+
+const exportCsvUrl = computed(() => {
+    const params = new URLSearchParams();
+    if (caFilterForm.from) params.set('from', caFilterForm.from);
+    if (caFilterForm.to) params.set('to', caFilterForm.to);
+    if (caFilterForm.customer_id) params.set('customer_id', String(caFilterForm.customer_id));
+    if (caFilterForm.payment_status && caFilterForm.payment_status !== 'all') params.set('payment_status', caFilterForm.payment_status);
+    return `/rapports/balance-agee/export?${params.toString()}`;
 });
 
 const selectedSession = ref(null);
@@ -250,6 +281,152 @@ function submitExpense() {
                         </tr>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- Extraction CA par période & par client + Balance Âgée Clients (SYSCOHADA) -->
+        <div id="ca-extraction" class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-journal-text text-primary me-2"></i>Extraction CA par période / client &amp; Balance Âgée</h2>
+                    <div class="text-muted small">Sélectionnez librement la période et le client pour extraire le chiffre d'affaires et la balance âgée des factures.</div>
+                </div>
+                <a :href="exportCsvUrl" class="btn btn-outline-success btn-sm fw-semibold">
+                    <i class="bi bi-file-earmark-spreadsheet me-1"></i>Exporter CSV (Excel)
+                </a>
+            </div>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" @submit.prevent="applyCaFilter">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold mb-1">Du</label>
+                        <input v-model="caFilterForm.from" type="date" class="form-control form-control-sm" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold mb-1">Au</label>
+                        <input v-model="caFilterForm.to" type="date" class="form-control form-control-sm" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold mb-1">Client</label>
+                        <select v-model="caFilterForm.customer_id" class="form-select form-select-sm">
+                            <option value="">Tous les clients</option>
+                            <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small fw-semibold mb-1">Paiement</label>
+                        <select v-model="caFilterForm.payment_status" class="form-select form-select-sm">
+                            <option value="all">Toutes</option>
+                            <option value="paid">Payées</option>
+                            <option value="partial">Partielles</option>
+                            <option value="unpaid">Impayées</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-1">
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Filtrer</button>
+                    </div>
+                </form>
+
+                <!-- Totaux période & Tranches Balance Âgée -->
+                <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded-3 bg-light border">
+                            <div class="small text-muted">CA Facturé ({{ caSummary.invoices_count }} fact.)</div>
+                            <div class="fw-bold text-primary">{{ fmt(caSummary.total_billed) }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded-3 bg-success-subtle border border-success-subtle">
+                            <div class="small text-success-emphasis">Total Encaissé</div>
+                            <div class="fw-bold text-success">{{ fmt(caSummary.total_paid) }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded-3 bg-danger-subtle border border-danger-subtle">
+                            <div class="small text-danger-emphasis">Solde Dû (Balance Âgée)</div>
+                            <div class="fw-bold text-danger">{{ fmt(caSummary.total_due) }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded-3 bg-warning-subtle border border-warning-subtle small">
+                            <div class="fw-semibold text-dark">Tranches d'ancienneté</div>
+                            <div style="font-size: 0.72rem;">
+                                0-30j: <strong>{{ fmt(agedBuckets['0_30']) }}</strong> ·
+                                31-60j: <strong>{{ fmt(agedBuckets['31_60']) }}</strong> ·
+                                61-90j: <strong>{{ fmt(agedBuckets['61_90']) }}</strong> ·
+                                +90j: <strong class="text-danger">{{ fmt(agedBuckets.over_90) }}</strong>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- CA par Client -->
+                <div v-if="caByCustomer.length" class="mb-4">
+                    <div class="fw-bold small text-uppercase text-muted mb-2">Chiffre d'affaires par client sur la période</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Client</th>
+                                    <th class="text-center">Factures</th>
+                                    <th class="text-end">CA Facturé</th>
+                                    <th class="text-end">Encaissé</th>
+                                    <th class="text-end">Reste dû</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="row in caByCustomer" :key="`ca-c-${row.customer_id}`">
+                                    <td class="fw-semibold">{{ row.customer_name }}</td>
+                                    <td class="text-center">{{ row.invoices_count }}</td>
+                                    <td class="text-end fw-bold text-primary">{{ fmt(row.total_billed) }}</td>
+                                    <td class="text-end text-success">{{ fmt(row.total_paid) }}</td>
+                                    <td class="text-end fw-bold" :class="row.total_due > 0 ? 'text-danger' : 'text-muted'">{{ fmt(row.total_due) }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Détail Balance Âgée (extrait des factures payées ou non) -->
+                <div id="balance-agee">
+                    <div class="fw-bold small text-uppercase text-muted mb-2">Balance Âgée Clients — Détail des factures</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>N° Facture</th>
+                                    <th>Date</th>
+                                    <th>Client</th>
+                                    <th>Statut</th>
+                                    <th class="text-end">Total TTC</th>
+                                    <th class="text-end">Payé</th>
+                                    <th class="text-end">Solde dû</th>
+                                    <th class="text-end">Tranche</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="inv in agedBalance" :key="`ag-${inv.id}`">
+                                    <td class="fw-bold">{{ inv.invoice_number }}</td>
+                                    <td>{{ inv.issued_at }}</td>
+                                    <td>{{ inv.customer_name }}</td>
+                                    <td>
+                                        <span class="badge" :class="inv.status_key === 'paid' ? 'bg-success' : (inv.status_key === 'partial' ? 'bg-warning text-dark' : 'bg-danger')">
+                                            {{ inv.status_label }}
+                                        </span>
+                                    </td>
+                                    <td class="text-end">{{ fmt(inv.total_ttc) }}</td>
+                                    <td class="text-end text-success">{{ fmt(inv.paid_amount) }}</td>
+                                    <td class="text-end fw-bold" :class="inv.balance_due > 0 ? 'text-danger' : 'text-muted'">{{ fmt(inv.balance_due) }}</td>
+                                    <td class="text-end">
+                                        <span class="badge bg-light text-dark border">{{ inv.bucket_label }}</span>
+                                    </td>
+                                </tr>
+                                <tr v-if="!agedBalance.length">
+                                    <td colspan="8" class="text-center text-muted py-3">Aucune facture sur cette période / sélection.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         </div>
 

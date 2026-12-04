@@ -44,6 +44,7 @@ const form = useForm({
     work_days: props.space?.work_days ?? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'],
     late_penalty_per_hour: props.space?.late_penalty_per_hour ?? 1000,
     payroll_day_of_month: props.space?.payroll_day_of_month ?? 28,
+    show_insurance_module: props.space?.show_insurance_module ?? true,
     logo: null,
 });
 
@@ -271,6 +272,14 @@ function saveSettings() {
                             <div class="col-md-6">
                                 <label class="form-label small mb-1">Rayon d'intervention (km)</label>
                                 <input v-model.number="form.sos_radius_km" type="number" min="5" max="200" class="form-control form-control-sm" />
+                            </div>
+                            <div class="col-12 mt-2">
+                                <div class="form-check form-switch">
+                                    <input id="insuranceModuleSwitch" v-model="form.show_insurance_module" type="checkbox" class="form-check-input" />
+                                    <label class="form-check-label small fw-semibold" for="insuranceModuleSwitch">
+                                        Afficher le module « Assurances &amp; Sinistres » dans le menu gauche
+                                    </label>
+                                </div>
                             </div>
                         </div>
                         <button type="button" class="btn btn-primary btn-sm px-4" :disabled="form.processing" @click="saveSettings">

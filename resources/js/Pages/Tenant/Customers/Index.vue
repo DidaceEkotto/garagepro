@@ -20,6 +20,7 @@ const props = defineProps({
 });
 
 const query = ref(props.search ?? '');
+const showExtraClientFields = ref(false);
 const remindingCustomer = ref(null);
 const remindingWhatsappCustomer = ref(null);
 
@@ -383,32 +384,19 @@ async function updateCustomer() {
                     </button>
                 </div>
                 <div class="row g-2 mb-3">
-                    <div class="col-md-5">
+                    <div class="col-md-6">
                         <label class="form-label small">Nom <span class="text-danger">*</span></label>
                         <input v-model="form.name" type="text" class="form-control" :class="{ 'is-invalid': form.errors.name }" required />
                         <div v-if="form.errors.name" class="invalid-feedback">{{ form.errors.name }}</div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label class="form-label small">Prénom (facultatif)</label>
                         <input v-model="form.first_name" type="text" class="form-control" />
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small">Sexe <span class="text-danger">*</span></label>
-                        <select v-model="form.gender" class="form-select" required>
-                            <option value="homme">Homme</option>
-                            <option value="femme">Femme</option>
-                            <option value="autre">Autre</option>
-                        </select>
                     </div>
                 </div>
 
                 <div class="row g-2 mb-3">
-                    <div class="col-md-6">
-                        <label class="form-label small">N° CNI ou Passeport <span class="text-danger">*</span></label>
-                        <input v-model="form.id_number" type="text" class="form-control" :class="{ 'is-invalid': form.errors.id_number }" placeholder="Ex: 112233445 ou CM123456" required />
-                        <div v-if="form.errors.id_number" class="invalid-feedback">{{ form.errors.id_number }}</div>
-                    </div>
-                    <div class="col-md-6">
+                    <div class="col-md-7">
                         <label class="form-label small">Téléphone WhatsApp <span class="text-danger">*</span></label>
                         <div class="input-group">
                             <select v-model="form.phone_dial_code" class="form-select" style="max-width: 110px;">
@@ -419,10 +407,7 @@ async function updateCustomer() {
                             <div v-if="form.errors.phone" class="invalid-feedback">{{ form.errors.phone }}</div>
                         </div>
                     </div>
-                </div>
-
-                <div class="row g-2 mb-3">
-                    <div class="col-md-4">
+                    <div class="col-md-5">
                         <label class="form-label small">Type</label>
                         <select v-model="form.type" class="form-select">
                             <option value="particulier">Particulier</option>
@@ -430,6 +415,9 @@ async function updateCustomer() {
                             <option value="flotte">Flotte</option>
                         </select>
                     </div>
+                </div>
+
+                <div class="row g-2 mb-3">
                     <div class="col-md-4">
                         <label class="form-label small">Ville (facultatif)</label>
                         <input v-model="form.city" type="text" class="form-control" />
@@ -438,37 +426,58 @@ async function updateCustomer() {
                         <label class="form-label small">E-mail (facultatif)</label>
                         <input v-model="form.email" type="email" class="form-control" />
                     </div>
-                </div>
-
-                <div class="row g-2 mb-3">
                     <div class="col-md-4">
-                        <label class="form-label small">Profession (facultatif)</label>
-                        <input v-model="form.profession" type="text" class="form-control" placeholder="Ex: Commerçant" />
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small">Date de naissance (facultatif)</label>
-                        <DatePickerInput v-model="form.date_of_birth" />
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small">Contact d'urgence (facultatif)</label>
-                        <input v-model="form.emergency_contact" type="text" class="form-control" placeholder="Nom & téléphone" />
+                        <label class="form-label small">Adresse / Quartier (facultatif)</label>
+                        <input v-model="form.address" type="text" class="form-control" placeholder="Ex: Bonapriso, Rue..." />
                     </div>
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label small">Adresse / Quartier (facultatif)</label>
-                    <input v-model="form.address" type="text" class="form-control" placeholder="Ex: Bonapriso, Rue..." />
+                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" @click="showExtraClientFields = !showExtraClientFields">
+                        <i class="bi me-1" :class="showExtraClientFields ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+                        {{ showExtraClientFields ? 'Masquer les informations complémentaires' : 'Informations complémentaires (CNI, sexe, photo, notes — optionnel)' }}
+                    </button>
                 </div>
 
-                <div class="mb-3">
-                    <label class="form-label small">Description (facultatif)</label>
-                    <textarea v-model="form.description" rows="2" class="form-control" placeholder="Notes ou informations complémentaires pour identifier le client..."></textarea>
-                </div>
-
-                <div class="mb-4">
-                    <label class="form-label small">Photo de profil (facultatif)</label>
-                    <FileDropzone v-model="form.photo" label="Glissez-déposez la photo de profil ou cliquez pour choisir" />
-                    <div v-if="form.errors.photo" class="text-danger small mt-1">{{ form.errors.photo }}</div>
+                <div v-if="showExtraClientFields" class="p-3 rounded-3 bg-light border mb-3">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small">N° CNI ou Passeport (facultatif)</label>
+                            <input v-model="form.id_number" type="text" class="form-control" :class="{ 'is-invalid': form.errors.id_number }" placeholder="Ex: 112233445" />
+                            <div v-if="form.errors.id_number" class="invalid-feedback">{{ form.errors.id_number }}</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Sexe (facultatif)</label>
+                            <select v-model="form.gender" class="form-select">
+                                <option value="homme">Homme</option>
+                                <option value="femme">Femme</option>
+                                <option value="autre">Autre</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">Profession (facultatif)</label>
+                            <input v-model="form.profession" type="text" class="form-control" placeholder="Ex: Commerçant" />
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small">Date de naissance (facultatif)</label>
+                            <DatePickerInput v-model="form.date_of_birth" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small">Contact d'urgence (facultatif)</label>
+                            <input v-model="form.emergency_contact" type="text" class="form-control" placeholder="Nom & téléphone" />
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small">Description / Notes (facultatif)</label>
+                        <textarea v-model="form.description" rows="2" class="form-control" placeholder="Notes complémentaires..."></textarea>
+                    </div>
+                    <div>
+                        <label class="form-label small">Photo de profil (facultatif)</label>
+                        <FileDropzone v-model="form.photo" label="Glissez-déposez la photo de profil ou cliquez pour choisir" />
+                        <div v-if="form.errors.photo" class="text-danger small mt-1">{{ form.errors.photo }}</div>
+                    </div>
                 </div>
 
                 <div class="d-flex justify-content-end gap-2">

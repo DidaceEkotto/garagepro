@@ -38,9 +38,9 @@ class RepairOrderController extends Controller
 
         return Inertia::render('Tenant/RepairOrders/Index', [
             'repairOrders' => $orders,
-            'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
             'customers' => Customer::orderBy('name')->get(['id', 'name']),
-            'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model']),
+            'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model', 'vin', 'mileage', 'first_registration_date']),
             'mechanics' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
     }
@@ -59,6 +59,29 @@ class RepairOrderController extends Controller
             $diagnosticStartedAt = $diagnosticAction ? now() : null;
             $diagnosticEndedAt = $diagnosticAction === 'finish' ? now() : null;
 
+            $agency = Agency::find($data['agency_id']);
+
+            // Met à jour la fiche véhicule avec les informations saisies à l'ouverture de l'OR
+            $vehicle = Vehicle::find($data['vehicle_id']);
+            if ($vehicle) {
+                $vehUpdates = [];
+                if (! empty($data['vehicle_vin'])) {
+                    $vehUpdates['vin'] = strtoupper(trim($data['vehicle_vin']));
+                }
+                if (! empty($data['vehicle_license_plate'])) {
+                    $vehUpdates['license_plate'] = strtoupper(trim($data['vehicle_license_plate']));
+                }
+                if (isset($data['vehicle_mileage']) && $data['vehicle_mileage'] !== null && $data['vehicle_mileage'] !== '') {
+                    $vehUpdates['mileage'] = (int) $data['vehicle_mileage'];
+                }
+                if (! empty($data['vehicle_first_registration_date'])) {
+                    $vehUpdates['first_registration_date'] = $data['vehicle_first_registration_date'];
+                }
+                if (! empty($vehUpdates)) {
+                    $vehicle->update($vehUpdates);
+                }
+            }
+
             $order = RepairOrder::create([
                 'agency_id' => $data['agency_id'],
                 'customer_id' => $data['customer_id'],
@@ -66,7 +89,7 @@ class RepairOrderController extends Controller
                 'reception_id' => $data['reception_id'] ?? null,
                 'assigned_mechanic_id' => $data['assigned_mechanic_id'] ?? null,
                 'tenant_id' => $tenantId,
-                'order_number' => $sequences->nextRepairOrderNumber($tenantId),
+                'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agency?->code),
                 'status' => $status,
                 'priority' => $data['priority'] ?? 'normale',
                 'fault_codes' => ! empty($data['fault_codes']) ? $data['fault_codes'] : null,
@@ -74,6 +97,11 @@ class RepairOrderController extends Controller
                 'diagnostic_started_at' => $diagnosticStartedAt,
                 'diagnostic_ended_at' => $diagnosticEndedAt,
             ]);
+
+            if (! empty($data['opened_at'])) {
+                $order->created_at = \Illuminate\Support\Carbon::parse($data['opened_at']);
+                $order->saveQuietly();
+            }
 
             foreach ($data['tasks'] ?? [] as $task) {
                 RepairTask::create([

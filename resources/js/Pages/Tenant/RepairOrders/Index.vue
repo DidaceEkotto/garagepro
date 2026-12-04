@@ -41,11 +41,34 @@ const createForm = useForm({
     vehicle_id: '',
     assigned_mechanic_id: '',
     priority: 'normale',
+    opened_at: new Date().toISOString().slice(0, 10),
+    vehicle_vin: '',
+    vehicle_license_plate: '',
+    vehicle_mileage: '',
+    vehicle_first_registration_date: '',
     diagnostic_action: '',
     fault_codes_text: '',
     diagnostic_notes: '',
     tasks: [],
 });
+
+const selectedAgencyCode = computed(() => {
+    const ag = (props.agencies ?? []).find((a) => Number(a.id) === Number(createForm.agency_id));
+    return ag?.code ? String(ag.code).toUpperCase() : '';
+});
+
+watch(
+    () => createForm.vehicle_id,
+    (vehId) => {
+        const v = (props.vehicles ?? []).find((item) => Number(item.id) === Number(vehId));
+        if (v) {
+            createForm.vehicle_vin = v.vin ?? '';
+            createForm.vehicle_license_plate = v.license_plate ?? '';
+            createForm.vehicle_mileage = v.mileage ?? '';
+            createForm.vehicle_first_registration_date = v.first_registration_date ? String(v.first_registration_date).slice(0, 10) : '';
+        }
+    }
+);
 
 function addCreateTask() {
     createForm.tasks.push({
@@ -309,9 +332,9 @@ function submitTask() {
             <form @submit.prevent="createOrder">
                 <div class="row g-2 mb-3">
                     <div class="col-md-4">
-                        <label class="form-label small">Agence</label>
+                        <label class="form-label small">Agence <span v-if="selectedAgencyCode" class="badge bg-primary-subtle text-primary ms-1">OR-{{ selectedAgencyCode }}-{{ new Date().getFullYear() }}-...</span></label>
                         <select v-model="createForm.agency_id" class="form-select" required>
-                            <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
+                            <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }} {{ ag.code ? `(${ag.code})` : '' }}</option>
                         </select>
                     </div>
                     <div class="col-md-4">
@@ -343,6 +366,35 @@ function submitTask() {
                             <option value="normale">Normale</option>
                             <option value="urgente">Urgente</option>
                         </select>
+                    </div>
+                </div>
+
+                <!-- Informations véhicule à l'ouverture de l'OR -->
+                <div class="border rounded p-3 mb-3 bg-light">
+                    <div class="fw-semibold small mb-2 text-primary">
+                        <i class="bi bi-car-front-fill me-1"></i>Informations véhicule &amp; date d'ouverture de l'OR
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small">N° de Châssis (VIN) <span class="text-danger">*</span></label>
+                            <input v-model="createForm.vehicle_vin" type="text" class="form-control form-control-sm" placeholder="Ex: JTDBR32E000123456" required />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Immatriculation</label>
+                            <input v-model="createForm.vehicle_license_plate" type="text" class="form-control form-control-sm" placeholder="LT 123 AB" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Date de l'OR</label>
+                            <input v-model="createForm.opened_at" type="date" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small">Kilométrage actuel (km)</label>
+                            <input v-model.number="createForm.vehicle_mileage" type="number" min="0" class="form-control form-control-sm" placeholder="Ex: 85000" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small">1ère mise en circulation</label>
+                            <input v-model="createForm.vehicle_first_registration_date" type="date" class="form-control form-control-sm" />
+                        </div>
                     </div>
                 </div>
 

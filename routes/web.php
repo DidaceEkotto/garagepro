@@ -639,6 +639,7 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
 
     Route::middleware('tenant.permission:reports.view')->group(function () {
         Route::get('/rapports', [ReportController::class, 'index'])->name('tenant.reports.index');
+        Route::get('/rapports/balance-agee/export', [ReportController::class, 'exportAgedBalanceCsv'])->name('tenant.reports.aged_balance.export');
         Route::post('/rapports/depenses', [ReportController::class, 'storeExpense'])->name('tenant.reports.expenses.store');
     });
 

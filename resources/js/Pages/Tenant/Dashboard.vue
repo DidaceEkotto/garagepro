@@ -135,14 +135,6 @@ const statusColors = [
                     <i class="bi bi-shield-check me-1"></i>Polices &amp; Sinistres
                 </Link>
             </div>
-            <div v-else class="d-flex gap-2">
-                <Link href="/rendez-vous" class="btn btn-outline-primary btn-sm">
-                    <i class="bi bi-calendar-plus me-1"></i>Nouveau RDV
-                </Link>
-                <Link href="/ordres-reparation" class="btn btn-primary btn-sm">
-                    <i class="bi bi-plus-circle me-1"></i>Nouvel OR
-                </Link>
-            </div>
         </div>
 
         <!-- Checklist Bien démarrer (disparaît automatiquement une fois complétée ou masquée) -->
@@ -440,7 +432,10 @@ const statusColors = [
                             <span class="small text-muted">CA du mois</span>
                             <i class="bi bi-cash-coin text-success fs-5"></i>
                         </div>
-                        <div class="h5 fw-bold text-success mb-0">{{ fmt(kpis?.monthRevenue) }}</div>
+                        <div class="h5 fw-bold text-success mb-1">{{ fmt(kpis?.monthRevenue) }}</div>
+                        <Link href="/rapports#ca-extraction" class="small text-decoration-none fw-semibold">
+                            Extraire CA par période / client <i class="bi bi-arrow-right"></i>
+                        </Link>
                     </div>
                 </div>
             </div>
@@ -460,10 +455,13 @@ const statusColors = [
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="small text-muted">Impayés clients</span>
-                            <i class="bi bi-exclamation-circle text-danger fs-5"></i>
+                            <span class="small text-muted">Balance âgée / Impayés</span>
+                            <i class="bi bi-journal-text text-danger fs-5"></i>
                         </div>
-                        <div class="h5 fw-bold text-danger mb-0">{{ fmt(kpis?.unpaidTotal) }}</div>
+                        <div class="h5 fw-bold text-danger mb-1">{{ fmt(kpis?.unpaidTotal) }}</div>
+                        <Link href="/rapports#balance-agee" class="small text-decoration-none fw-semibold">
+                            Voir la balance âgée <i class="bi bi-arrow-right"></i>
+                        </Link>
                     </div>
                 </div>
             </div>
@@ -471,11 +469,13 @@ const statusColors = [
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="small text-muted">Alertes stock &amp; Clients</span>
+                            <span class="small text-muted">Stock / Inventaire</span>
                             <i class="bi bi-box-seam text-warning fs-5"></i>
                         </div>
-                        <div class="h5 fw-bold mb-0">{{ kpis?.lowStockCount ?? 0 }} alerte(s)</div>
-                        <div class="small text-muted">{{ kpis?.customersCount ?? 0 }} client(s) actif(s)</div>
+                        <div class="h5 fw-bold mb-0">{{ kpis?.lowStockCount ?? 0 }} article(s) à réapprovisionner</div>
+                        <div class="small text-muted">
+                            <Link href="/stock" class="text-decoration-none fw-semibold">Ouvrir l'inventaire</Link> · {{ kpis?.customersCount ?? 0 }} client(s)
+                        </div>
                     </div>
                 </div>
             </div>

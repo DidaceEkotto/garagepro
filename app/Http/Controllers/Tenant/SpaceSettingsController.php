@@ -51,6 +51,7 @@ class SpaceSettingsController extends Controller
                 'work_days' => $settings['work_days'] ?? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'],
                 'late_penalty_per_hour' => (int) ($settings['late_penalty_per_hour'] ?? 1000),
                 'payroll_day_of_month' => isset($settings['payroll_day_of_month']) ? (int) $settings['payroll_day_of_month'] : 28,
+                'show_insurance_module' => array_key_exists('show_insurance_module', $settings) ? (bool) $settings['show_insurance_module'] : true,
             ],
         ]);
     }
@@ -85,6 +86,7 @@ class SpaceSettingsController extends Controller
             'work_days.*' => [Rule::in(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])],
             'late_penalty_per_hour' => ['required', 'integer', 'min:0'],
             'payroll_day_of_month' => ['nullable', 'integer', 'min:1', 'max:31'],
+            'show_insurance_module' => ['nullable', 'boolean'],
         ]);
 
         $tenant = $tenantContext->getTenant();
@@ -95,6 +97,9 @@ class SpaceSettingsController extends Controller
         $settings['work_days'] = array_values(array_unique($validated['work_days']));
         $settings['late_penalty_per_hour'] = (int) $validated['late_penalty_per_hour'];
         $settings['payroll_day_of_month'] = ! empty($validated['payroll_day_of_month']) ? (int) $validated['payroll_day_of_month'] : null;
+        if (array_key_exists('show_insurance_module', $validated)) {
+            $settings['show_insurance_module'] = (bool) $validated['show_insurance_module'];
+        }
 
         if ($request->hasFile('logo')) {
             $settings['logo_path'] = $uploadService->storeImage($request->file('logo'), $tenant->id, 'branding');

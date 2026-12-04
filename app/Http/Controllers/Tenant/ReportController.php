@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Agency;
 use App\Models\AuditLog;
 use App\Models\CashRegisterClosure;
+use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Expense;
 use App\Models\Invoice;
@@ -200,6 +201,15 @@ class ReportController extends Controller
             ];
         })->values();
 
+        // Extraction CA personnalisable (période libre + par client) & Balance Âgée Clients
+        $fromDate = trim((string) $request->query('from', now()->startOfMonth()->toDateString()));
+        $toDate = trim((string) $request->query('to', now()->toDateString()));
+        $filterCustomerId = $request->query('customer_id') ? (int) $request->query('customer_id') : null;
+        $paymentStatusFilter = (string) $request->query('payment_status', 'all');
+
+        $agedData = $this->buildCaAndAgedBalance($fromDate, $toDate, $filterCustomerId, $paymentStatusFilter);
+        $customersList = Customer::orderBy('name')->get(['id', 'name', 'phone']);
+
         return Inertia::render('Tenant/Reports/Index', [
             'stats' => [
                 'todayRevenue' => $todayRevenue,
@@ -216,10 +226,167 @@ class ReportController extends Controller
             'monthlyComparison' => $monthlyComparison,
             'expenses' => Expense::with('agency')->latest('expense_date')->take(25)->get(),
             'agencies' => $agencies,
+            'customers' => $customersList,
+            'caFilters' => [
+                'from' => $fromDate,
+                'to' => $toDate,
+                'customer_id' => $filterCustomerId ?? '',
+                'payment_status' => $paymentStatusFilter,
+            ],
+            'caSummary' => $agedData['summary'],
+            'caByCustomer' => $agedData['byCustomer'],
+            'agedBalance' => $agedData['agedInvoices'],
+            'agedBuckets' => $agedData['buckets'],
             'liveCashSessions' => $liveCashSessions,
             'cashClosuresHistory' => $cashClosuresHistory,
             'repairOrderMargins' => $repairOrderMargins,
         ]);
+    }
+
+    public function exportAgedBalanceCsv(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        if (! $request->user('web')->can('reports.view')) {
+            abort(403);
+        }
+
+        $fromDate = trim((string) $request->query('from', now()->startOfMonth()->toDateString()));
+        $toDate = trim((string) $request->query('to', now()->toDateString()));
+        $filterCustomerId = $request->query('customer_id') ? (int) $request->query('customer_id') : null;
+        $paymentStatusFilter = (string) $request->query('payment_status', 'all');
+
+        $data = $this->buildCaAndAgedBalance($fromDate, $toDate, $filterCustomerId, $paymentStatusFilter);
+        $filename = "balance-agee-ca-{$fromDate}-au-{$toDate}.csv";
+
+        return response()->streamDownload(function () use ($data): void {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['N° Facture', 'Date', 'Client', 'Statut Paiement', 'Total TTC (FCFA)', 'Montant Payé (FCFA)', 'Solde Dû (FCFA)', 'Âge (jours)', 'Tranche Balance Âgée'], ';');
+            foreach ($data['agedInvoices'] as $row) {
+                fputcsv($out, [
+                    $row['invoice_number'],
+                    $row['issued_at'],
+                    $row['customer_name'],
+                    $row['status_label'],
+                    $row['total_ttc'],
+                    $row['paid_amount'],
+                    $row['balance_due'],
+                    $row['age_days'],
+                    $row['bucket_label'],
+                ], ';');
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function buildCaAndAgedBalance(string $fromDate, string $toDate, ?int $customerId, string $paymentStatusFilter): array
+    {
+        $start = Carbon::parse($fromDate ?: now()->startOfMonth()->toDateString())->startOfDay();
+        $end = Carbon::parse($toDate ?: now()->toDateString())->endOfDay();
+
+        $invoices = Invoice::with(['customer:id,name,phone'])
+            ->where('type', Invoice::TYPE_INVOICE)
+            ->where('status', '!=', Invoice::STATUS_CANCELLED)
+            ->whereBetween('created_at', [$start, $end])
+            ->when($customerId, fn ($q) => $q->where('customer_id', $customerId))
+            ->latest('created_at')
+            ->get();
+
+        $buckets = [
+            '0_30' => 0,
+            '31_60' => 0,
+            '61_90' => 0,
+            'over_90' => 0,
+        ];
+
+        $totalBilled = 0;
+        $totalPaid = 0;
+        $totalDue = 0;
+        $byCustomerMap = [];
+        $agedInvoices = [];
+
+        foreach ($invoices as $inv) {
+            $due = $inv->balanceDue();
+            $isPaid = $due === 0 || $inv->status === Invoice::STATUS_PAID;
+            $isPartial = ! $isPaid && (int) $inv->paid_amount > 0;
+            $statusKey = $isPaid ? 'paid' : ($isPartial ? 'partial' : 'unpaid');
+
+            if ($paymentStatusFilter !== 'all' && $paymentStatusFilter !== $statusKey) {
+                continue;
+            }
+
+            $totalBilled += (int) $inv->total_ttc;
+            $totalPaid += (int) $inv->paid_amount;
+            $totalDue += $due;
+
+            $refDate = $inv->issued_at ?? $inv->created_at ?? now();
+            $ageDays = $isPaid ? 0 : max(0, (int) Carbon::parse($refDate)->diffInDays(now()));
+
+            if ($isPaid) {
+                $bucketLabel = 'Soldée';
+            } elseif ($ageDays <= 30) {
+                $buckets['0_30'] += $due;
+                $bucketLabel = '0 - 30 jours';
+            } elseif ($ageDays <= 60) {
+                $buckets['31_60'] += $due;
+                $bucketLabel = '31 - 60 jours';
+            } elseif ($ageDays <= 90) {
+                $buckets['61_90'] += $due;
+                $bucketLabel = '61 - 90 jours';
+            } else {
+                $buckets['over_90'] += $due;
+                $bucketLabel = '+ 90 jours';
+            }
+
+            $cid = (int) $inv->customer_id;
+            $cname = $inv->customer?->name ?? 'Client';
+            if (! isset($byCustomerMap[$cid])) {
+                $byCustomerMap[$cid] = [
+                    'customer_id' => $cid,
+                    'customer_name' => $cname,
+                    'invoices_count' => 0,
+                    'total_billed' => 0,
+                    'total_paid' => 0,
+                    'total_due' => 0,
+                ];
+            }
+            $byCustomerMap[$cid]['invoices_count']++;
+            $byCustomerMap[$cid]['total_billed'] += (int) $inv->total_ttc;
+            $byCustomerMap[$cid]['total_paid'] += (int) $inv->paid_amount;
+            $byCustomerMap[$cid]['total_due'] += $due;
+
+            $agedInvoices[] = [
+                'id' => $inv->id,
+                'invoice_number' => $inv->invoice_number,
+                'issued_at' => Carbon::parse($refDate)->format('d/m/Y'),
+                'customer_id' => $cid,
+                'customer_name' => $cname,
+                'total_ttc' => (int) $inv->total_ttc,
+                'paid_amount' => (int) $inv->paid_amount,
+                'balance_due' => $due,
+                'status_key' => $statusKey,
+                'status_label' => match ($statusKey) {
+                    'paid' => 'Payée',
+                    'partial' => 'Partiellement payée',
+                    default => 'Impayée',
+                },
+                'age_days' => $ageDays,
+                'bucket_label' => $bucketLabel,
+            ];
+        }
+
+        usort($byCustomerMap, fn ($a, $b) => $b['total_billed'] <=> $a['total_billed']);
+
+        return [
+            'summary' => [
+                'invoices_count' => count($agedInvoices),
+                'total_billed' => $totalBilled,
+                'total_paid' => $totalPaid,
+                'total_due' => $totalDue,
+            ],
+            'byCustomer' => array_values($byCustomerMap),
+            'agedInvoices' => $agedInvoices,
+            'buckets' => $buckets,
+        ];
     }
 
     public function storeExpense(Request $request, TenantContext $tenantContext): RedirectResponse

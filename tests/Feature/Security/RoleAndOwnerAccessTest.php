@@ -1321,4 +1321,142 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->actingAs($staff, 'web')->get("{$base}/factures")->assertOk();
         $this->actingAs($staff, 'web')->get("{$base}/marketplace-gestion/produits")->assertForbidden();
     }
+
+    public function test_garage_feedback_aged_balance_ca_extraction_optional_cni_and_agency_coded_repair_orders(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Garage Multi Agences',
+            'slug' => 'garage-multi-agences',
+            'email' => 'multi-agences@example.com',
+            'city' => 'Yaoundé',
+            'status' => Tenant::STATUS_ACTIVE,
+            'subscription_ends_at' => now()->addDays(30),
+        ]);
+
+        $agencyYde = Agency::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Agence Yaoundé',
+            'code' => 'YDE',
+            'is_main' => true,
+            'is_active' => true,
+        ]);
+
+        $agencyGar = Agency::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Agence Garoua',
+            'code' => 'GAR',
+            'is_main' => false,
+            'is_active' => true,
+        ]);
+
+        $owner = User::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'default_agency_id' => $agencyYde->id,
+            'name' => 'Patron Multi',
+            'email' => 'patron-multi@example.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'is_active' => true,
+            'is_owner' => true,
+        ]);
+
+        app(\App\Services\TenantRoleService::class)->provisionForTenant($tenant);
+        setPermissionsTeamId($tenant->id);
+        $owner->assignRole('gerant');
+
+        $base = "http://{$tenant->slug}.".config('garagepro.tenant_base_domain', 'garagepro.app');
+
+        // 1. Création client SANS CNI, SANS sexe, SANS photo (désormais optionnels)
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/clients", [
+                'name' => 'Client Rapide Sans CNI',
+                'phone' => '699554433',
+                'type' => 'particulier',
+                'city' => 'Yaoundé',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $customer = \App\Models\Customer::withoutTenantScope()->where('name', 'Client Rapide Sans CNI')->firstOrFail();
+
+        $vehicle = \App\Models\Vehicle::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'license_plate' => 'CE 100 AA',
+            'brand' => 'Toyota',
+            'model' => 'Hilux',
+            'vin' => 'JTDBR32E000111222',
+            'mileage' => 50000,
+        ]);
+
+        // 2. Ouverture d'un OR sur Yaoundé (YDE) et sur Garoua (GAR) : numéros distincts + mise à jour véhicule
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/ordres-reparation", [
+                'agency_id' => $agencyYde->id,
+                'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id,
+                'opened_at' => '2026-12-01',
+                'vehicle_vin' => 'JTDBR32E000999888',
+                'vehicle_license_plate' => 'CE 100 AB',
+                'vehicle_mileage' => 62000,
+                'vehicle_first_registration_date' => '2020-05-15',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/ordres-reparation", [
+                'agency_id' => $agencyGar->id,
+                'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $year = now()->year;
+        $this->assertDatabaseHas('repair_orders', [
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agencyYde->id,
+            'order_number' => "OR-YDE-{$year}-00001",
+        ]);
+        $this->assertDatabaseHas('repair_orders', [
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agencyGar->id,
+            'order_number' => "OR-GAR-{$year}-00001",
+        ]);
+
+        $vehicle->refresh();
+        $this->assertSame('JTDBR32E000999888', $vehicle->vin);
+        $this->assertSame('CE 100 AB', $vehicle->license_plate);
+        $this->assertSame(62000, (int) $vehicle->mileage);
+
+        // 3. Extraction CA par période / client + Balance Âgée + Export CSV
+        \App\Models\Invoice::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agencyYde->id,
+            'customer_id' => $customer->id,
+            'type' => \App\Models\Invoice::TYPE_INVOICE,
+            'invoice_number' => 'FAC-2026-99001',
+            'status' => \App\Models\Invoice::STATUS_ISSUED,
+            'subtotal_ht' => 100000,
+            'vat_amount' => 0,
+            'total_ttc' => 100000,
+            'paid_amount' => 30000,
+            'issued_at' => now()->subDays(45),
+        ]);
+
+        $from = now()->startOfMonth()->toDateString();
+        $to = now()->toDateString();
+
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/rapports?from={$from}&to={$to}&customer_id={$customer->id}")
+            ->assertOk()
+            ->assertSee('FAC-2026-99001', false)
+            ->assertSee('agedBalance', false);
+
+        $csv = $this->actingAs($owner, 'web')
+            ->get("{$base}/rapports/balance-agee/export?from={$from}&to={$to}&customer_id={$customer->id}");
+        $csv->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csv->headers->get('Content-Type'));
+        $this->assertStringContainsString('FAC-2026-99001', $csv->streamedContent());
+    }
 }

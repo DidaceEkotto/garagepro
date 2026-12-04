@@ -11,10 +11,11 @@ use App\Models\RepairOrder;
  */
 class NumberSequenceService
 {
-    public function nextRepairOrderNumber(int $tenantId): string
+    public function nextRepairOrderNumber(int $tenantId, ?string $agencyCode = null): string
     {
         $year = now()->year;
-        $prefix = "OR-{$year}-";
+        $cleanCode = $agencyCode ? preg_replace('/[^A-Z0-9]/', '', strtoupper(trim($agencyCode))) : '';
+        $prefix = $cleanCode !== '' ? "OR-{$cleanCode}-{$year}-" : "OR-{$year}-";
 
         $last = RepairOrder::withoutTenantScope()
             ->where('tenant_id', $tenantId)

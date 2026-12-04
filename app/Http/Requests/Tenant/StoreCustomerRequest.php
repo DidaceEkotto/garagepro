@@ -18,8 +18,8 @@ class StoreCustomerRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'min:2', 'max:150'],
             'first_name' => ['nullable', 'string', 'max:100'],
-            'gender' => ['required', Rule::in(['homme', 'femme', 'autre'])],
-            'id_number' => ['required', 'string', 'min:3', 'max:100'],
+            'gender' => ['nullable', Rule::in(['homme', 'femme', 'autre'])],
+            'id_number' => ['nullable', 'string', 'max:100'],
             'phone_dial_code' => ['nullable', 'string', 'max:15'],
             'phone' => ['required', 'string', 'min:6', 'max:50'],
             'email' => ['nullable', 'email', 'max:150'],

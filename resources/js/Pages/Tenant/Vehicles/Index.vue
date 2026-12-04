@@ -399,8 +399,8 @@ async function createVehicle() {
 
                 <div class="row g-2 mb-3">
                     <div class="col-md-6">
-                        <label class="form-label small">Numéro de châssis / VIN (facultatif)</label>
-                        <input v-model="form.vin" type="text" class="form-control" placeholder="Ex: JTDBR32E000123456" />
+                        <label class="form-label small">Numéro de châssis / VIN <span class="text-danger">*</span></label>
+                        <input v-model="form.vin" type="text" class="form-control" placeholder="Ex: JTDBR32E000123456" required />
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small">Année (facultatif)</label>
@@ -470,8 +470,8 @@ async function createVehicle() {
                         <input v-model="editForm.year" type="number" class="form-control" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label small">N° Châssis (VIN)</label>
-                        <input v-model="editForm.vin" type="text" class="form-control" />
+                        <label class="form-label small">N° Châssis (VIN) <span class="text-danger">*</span></label>
+                        <input v-model="editForm.vin" type="text" class="form-control" required />
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small">Couleur</label>

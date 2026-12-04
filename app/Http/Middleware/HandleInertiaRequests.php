@@ -215,6 +215,9 @@ class HandleInertiaRequests extends Middleware
                 'subscriptionEndsAt' => $tenant->subscription_ends_at?->toIso8601String(),
                 'graceEndsAt' => $tenant->grace_ends_at?->toIso8601String(),
                 'logoUrl' => $logoPath ? $uploadService->signedUrl($logoPath, 60) : null,
+                'showInsuranceModule' => array_key_exists('show_insurance_module', $tenant->settings ?? [])
+                    ? (bool) $tenant->settings['show_insurance_module']
+                    : true,
             ] : null,
             'payrollAlert' => $payrollAlert,
             'affiliateAlert' => $affiliateAlert,

@@ -371,6 +371,7 @@ function hasAnyPermission(perms) {
 
 function canSeeMenuItem(item, currentType) {
     if (item.types && !item.types.includes(currentType)) return false;
+    if (item.href === '/assurances' && currentType === 'garage' && tenant.value?.showInsuranceModule === false) return false;
     if (item.ownerOnly && !isOwner.value) return false;
     if (!isOwner.value && Array.isArray(userAllowedMenus.value)) {
         const key = item.menuKey || hrefToMenuKey[item.href];
