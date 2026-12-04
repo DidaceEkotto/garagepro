@@ -7,7 +7,7 @@ import { useConfirm } from '@/composables/useConfirm';
 import { useLightbox } from '@/composables/useLightbox';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const { openLightbox } = useLightbox();
 
@@ -15,37 +15,20 @@ const props = defineProps({
     professionals: Array,
     agencies: Array,
     availableRoles: Array,
+    menuCatalog: { type: Array, default: () => [] },
+    roleDefaultMenus: { type: Object, default: () => ({}) },
     canManage: Boolean,
 });
 
 const showPassword = ref(false);
 
-const roleAccessMap = {
-    gerant: {
-        allowed: 'Tous les menus (Atelier, Stock, Facturation, Comptabilité, RH, Rapports, Paramètres)',
-        restricted: 'Aucune restriction',
-    },
-    receptionniste: {
-        allowed: 'Tableau de bord, Clients & Véhicules, Rendez-vous, Réceptions, Devis, Facturation, Après-vente, Messagerie',
-        restricted: 'Stock, Approvisionnement, Comptabilité, Rapports, RH, Paramètres Espace',
-    },
-    chef_atelier: {
-        allowed: 'Tableau de bord, Clients, Rendez-vous, Réceptions, Ordres de réparation, Devis, Atelier, Stock (lecture), Messagerie',
-        restricted: 'Facturation, Comptabilité, Rapports, RH, Paramètres Espace',
-    },
-    mecanicien: {
-        allowed: 'Tableau de bord, Atelier (Mes OR), Stock (consultation), Messagerie',
-        restricted: 'Clients, Réceptions, Facturation, Comptabilité, Rapports, RH, Paramètres Espace',
-    },
-    magasinier: {
-        allowed: 'Tableau de bord, Ordres de réparation (lecture), Stock & Pièces, Approvisionnement, Messagerie',
-        restricted: 'Clients, Facturation, Comptabilité, Rapports, RH, Paramètres Espace',
-    },
-    comptable: {
-        allowed: 'Tableau de bord, Clients (lecture), Devis (lecture), Facturation, Comptabilité OHADA, Rapports, Messagerie',
-        restricted: 'Réceptions, Atelier, Stock, RH, Paramètres Espace',
-    },
-};
+const allMenuKeys = computed(() =>
+    (props.menuCatalog || []).flatMap((g) => (g.items || []).map((i) => i.key))
+);
+
+function defaultMenusFor(role) {
+    return [...(props.roleDefaultMenus?.[role] ?? allMenuKeys.value)];
+}
 
 const form = useForm({
     name: '',
@@ -61,13 +44,44 @@ const form = useForm({
     commission_rate: 5,
     photo: null,
     password: '',
+    has_custom_menus: true,
+    allowed_menus: defaultMenusFor('mecanicien'),
 });
+
+watch(
+    () => form.role,
+    (newRole) => {
+        form.allowed_menus = defaultMenusFor(newRole);
+    }
+);
+
+function toggleMenu(targetForm, key) {
+    const idx = targetForm.allowed_menus.indexOf(key);
+    if (idx === -1) {
+        targetForm.allowed_menus.push(key);
+    } else {
+        targetForm.allowed_menus.splice(idx, 1);
+    }
+}
+
+function selectAllMenus(targetForm) {
+    targetForm.allowed_menus = [...allMenuKeys.value];
+}
+
+function clearAllMenus(targetForm) {
+    targetForm.allowed_menus = [];
+}
+
+function applyRolePreset(targetForm) {
+    targetForm.allowed_menus = defaultMenusFor(targetForm.role);
+}
 
 function createProfessional() {
     form.post('/professionnels', {
         forceFormData: true,
         onSuccess: () => {
             form.reset('name', 'email', 'phone', 'birth_date', 'birth_place', 'photo', 'password');
+            form.allowed_menus = defaultMenusFor(form.role);
             const modalEl = document.getElementById('modalAddProfessional');
             if (modalEl && window.bootstrap) {
                 window.bootstrap.Modal.getInstance(modalEl)?.hide();
@@ -92,6 +106,8 @@ const editForm = useForm({
     base_salary: 0,
     commission_rate: 0,
     photo: null,
+    has_custom_menus: true,
+    allowed_menus: [],
 });
 
 function openEdit(p) {
@@ -99,7 +115,8 @@ function openEdit(p) {
     editForm.name = p.name;
     editForm.email = p.email;
     editForm.phone = p.phone ?? '';
-    editForm.role = p.role ?? p.roles?.[0] ?? 'mecanicien';
+    const r = p.role ?? p.roles?.[0] ?? 'mecanicien';
+    editForm.role = r;
     editForm.agency_id = p.default_agency_id ?? props.agencies?.[0]?.id ?? '';
     editForm.gender = p.gender ?? 'M';
     editForm.marital_status = p.marital_status ?? 'celibataire';
@@ -108,6 +125,8 @@ function openEdit(p) {
     editForm.base_salary = p.base_salary ?? 0;
     editForm.commission_rate = p.commission_rate ?? 0;
     editForm.photo = null;
+    editForm.has_custom_menus = true;
+    editForm.allowed_menus = Array.isArray(p.allowed_menus) ? [...p.allowed_menus] : defaultMenusFor(r);
 }
 
 function updateProfessional() {
@@ -202,6 +221,9 @@ function resetPassword(p) {
                                 <td>
                                     <span v-if="p.is_owner" class="badge bg-dark me-1">Propriétaire</span>
                                     <span v-for="r in p.roles" :key="r" class="badge bg-primary me-1">{{ r }}</span>
+                                    <span v-if="!p.is_owner && Array.isArray(p.allowed_menus)" class="badge bg-success-subtle text-success border border-success-subtle">
+                                        <i class="bi bi-check2-square me-1"></i>{{ p.allowed_menus.length }} menu(s)
+                                    </span>
                                     <div class="small text-muted">{{ p.default_agency ?? '-' }}</div>
                                 </td>
                                 <td class="small">
@@ -279,10 +301,49 @@ function resetPassword(p) {
                     </div>
                 </div>
 
-                <div v-if="roleAccessMap[form.role]" class="alert alert-info py-2 px-3 small mb-3">
-                    <div class="fw-bold mb-1"><i class="bi bi-shield-check me-1"></i>Accès au menu de navigation pour ce rôle :</div>
-                    <div class="text-success"><i class="bi bi-check-circle me-1"></i><strong>Autorisé :</strong> {{ roleAccessMap[form.role].allowed }}</div>
-                    <div class="text-muted"><i class="bi bi-lock me-1"></i><strong>Masqué / Restreint :</strong> {{ roleAccessMap[form.role].restricted }}</div>
+                <!-- Sélection granulaire des menus de la barre latérale -->
+                <div class="border rounded-3 p-3 bg-light mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div>
+                            <div class="fw-bold small text-dark">
+                                <i class="bi bi-list-check text-primary me-1"></i>Accès aux menus (barre latérale gauche)
+                                <span class="badge bg-primary ms-1">{{ form.allowed_menus.length }} / {{ allMenuKeys.length }}</span>
+                            </div>
+                            <div class="text-muted" style="font-size: 0.75rem;">
+                                Cochez uniquement les menus auxquels ce professionnel aura accès. Le rôle métier ci-dessus sert de pré-remplissage modifiable.
+                            </div>
+                        </div>
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-primary" @click="selectAllMenus(form)">Tout cocher</button>
+                            <button type="button" class="btn btn-outline-secondary" @click="clearAllMenus(form)">Tout décocher</button>
+                        </div>
+                    </div>
+
+                    <div class="row g-2" style="max-height: 260px; overflow-y: auto;">
+                        <div v-for="group in menuCatalog" :key="`add-${group.group}`" class="col-12">
+                            <div class="fw-semibold text-uppercase text-muted border-bottom pb-1 mb-1 mt-1" style="font-size: 0.68rem; letter-spacing: 0.05em;">
+                                {{ group.group }}
+                            </div>
+                            <div class="row g-1">
+                                <div v-for="item in group.items" :key="`add-m-${item.key}`" class="col-sm-6 col-md-4">
+                                    <label
+                                        class="d-flex align-items-center gap-2 p-1 px-2 rounded-2 border bg-white small mb-0"
+                                        :class="form.allowed_menus.includes(item.key) ? 'border-primary bg-primary-subtle' : ''"
+                                        style="cursor: pointer;"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            class="form-check-input mt-0 flex-shrink-0"
+                                            :checked="form.allowed_menus.includes(item.key)"
+                                            @change="toggleMenu(form, item.key)"
+                                        />
+                                        <i class="bi text-primary flex-shrink-0" :class="item.icon"></i>
+                                        <span class="text-truncate" :title="item.label">{{ item.label }}</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="row g-3 mb-3">
@@ -382,6 +443,52 @@ function resetPassword(p) {
                         <select v-model="editForm.agency_id" class="form-select" required>
                             <option v-for="a in agencies" :key="a.id" :value="a.id">{{ a.name }}</option>
                         </select>
+                    </div>
+                </div>
+
+                <!-- Modification des menus autorisés -->
+                <div class="border rounded-3 p-3 bg-light mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div>
+                            <div class="fw-bold small text-dark">
+                                <i class="bi bi-list-check text-primary me-1"></i>Menus autorisés dans la barre latérale
+                                <span class="badge bg-primary ms-1">{{ editForm.allowed_menus.length }} / {{ allMenuKeys.length }}</span>
+                            </div>
+                            <div class="text-muted" style="font-size: 0.75rem;">
+                                Cochez ou décochez librement les accès de ce professionnel (effet immédiat).
+                            </div>
+                        </div>
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-info text-dark" @click="applyRolePreset(editForm)">Modèle du rôle</button>
+                            <button type="button" class="btn btn-outline-primary" @click="selectAllMenus(editForm)">Tout cocher</button>
+                            <button type="button" class="btn btn-outline-secondary" @click="clearAllMenus(editForm)">Tout décocher</button>
+                        </div>
+                    </div>
+
+                    <div class="row g-2" style="max-height: 260px; overflow-y: auto;">
+                        <div v-for="group in menuCatalog" :key="`edit-${group.group}`" class="col-12">
+                            <div class="fw-semibold text-uppercase text-muted border-bottom pb-1 mb-1 mt-1" style="font-size: 0.68rem; letter-spacing: 0.05em;">
+                                {{ group.group }}
+                            </div>
+                            <div class="row g-1">
+                                <div v-for="item in group.items" :key="`edit-m-${item.key}`" class="col-sm-6 col-md-4">
+                                    <label
+                                        class="d-flex align-items-center gap-2 p-1 px-2 rounded-2 border bg-white small mb-0"
+                                        :class="editForm.allowed_menus.includes(item.key) ? 'border-primary bg-primary-subtle' : ''"
+                                        style="cursor: pointer;"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            class="form-check-input mt-0 flex-shrink-0"
+                                            :checked="editForm.allowed_menus.includes(item.key)"
+                                            @change="toggleMenu(editForm, item.key)"
+                                        />
+                                        <i class="bi text-primary flex-shrink-0" :class="item.icon"></i>
+                                        <span class="text-truncate" :title="item.label">{{ item.label }}</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="row g-3 mb-3">

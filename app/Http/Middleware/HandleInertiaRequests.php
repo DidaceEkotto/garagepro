@@ -224,6 +224,7 @@ class HandleInertiaRequests extends Middleware
                     'name' => $user->name,
                     'email' => $user->email,
                     'isOwner' => $user->isAccountOwner(),
+                    'allowedMenus' => $user->isAccountOwner() ? null : $user->allowed_menus,
                     'photoUrl' => $userPhotoUrl,
                     'roles' => $user->getRoleNames()->values(),
                     'permissions' => $user->getAllPermissions()->pluck('name')->values(),

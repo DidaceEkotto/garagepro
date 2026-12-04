@@ -9,6 +9,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Services\SecureUploadService;
 use App\Services\TenantContext;
+use App\Services\TenantMenuCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,10 +20,11 @@ use Inertia\Response;
 
 class ProfessionalController extends Controller
 {
-    public function index(Request $request, SecureUploadService $uploadService): Response
+    public function index(Request $request, TenantContext $tenantContext, SecureUploadService $uploadService): Response
     {
         $this->authorize('viewAny', User::class);
 
+        $tenantType = $tenantContext->getTenant()?->type ?? \App\Models\Tenant::TYPE_GARAGE;
         $employeesByUserId = Employee::all()->keyBy('user_id');
 
         $professionals = User::with(['roles', 'agencies', 'defaultAgency'])
@@ -40,6 +42,7 @@ class ProfessionalController extends Controller
                     'is_owner' => (bool) $u->is_owner,
                     'roles' => $u->getRoleNames()->values(),
                     'role' => $u->getRoleNames()->first(),
+                    'allowed_menus' => is_array($u->allowed_menus) ? array_values($u->allowed_menus) : null,
                     'default_agency_id' => $u->default_agency_id,
                     'default_agency' => $u->defaultAgency?->name,
                     'gender' => $emp?->gender,
@@ -63,6 +66,8 @@ class ProfessionalController extends Controller
                 ['value' => 'magasinier', 'label' => 'Magasinier'],
                 ['value' => 'comptable', 'label' => 'Comptable'],
             ],
+            'menuCatalog' => TenantMenuCatalog::groupedForTenantType($tenantType),
+            'roleDefaultMenus' => TenantMenuCatalog::defaultMenusByRole($tenantType),
             'canManage' => $request->user('web')->can('users.manage'),
         ]);
     }
@@ -89,7 +94,15 @@ class ProfessionalController extends Controller
             'base_salary' => ['required', 'integer', 'min:0'],
             'commission_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'photo' => ['nullable', 'file', 'max:5120'],
+            'has_custom_menus' => ['nullable', 'boolean'],
+            'allowed_menus' => ['nullable', 'array'],
+            'allowed_menus.*' => ['string', Rule::in(TenantMenuCatalog::allKeys())],
         ]);
+
+        $hasCustomMenus = $request->boolean('has_custom_menus') || $request->has('allowed_menus');
+        $allowedMenus = $hasCustomMenus
+            ? array_values(array_unique($validated['allowed_menus'] ?? []))
+            : null;
 
         $photoPath = null;
         if ($request->hasFile('photo')) {
@@ -105,7 +118,7 @@ class ProfessionalController extends Controller
             'comptable' => 'Comptable',
         ];
 
-        $professional = DB::transaction(function () use ($validated, $tenantId, $photoPath, $roleLabels): User {
+        $professional = DB::transaction(function () use ($validated, $tenantId, $photoPath, $roleLabels, $allowedMenus): User {
             $user = User::create([
                 'tenant_id' => $tenantId,
                 'default_agency_id' => $validated['agency_id'],
@@ -114,10 +127,14 @@ class ProfessionalController extends Controller
                 'phone' => $validated['phone'] ?? null,
                 'password' => $validated['password'],
                 'is_active' => true,
+                'allowed_menus' => $allowedMenus,
             ]);
 
             setPermissionsTeamId($tenantId);
             $user->assignRole($validated['role']);
+            if ($allowedMenus !== null) {
+                $user->syncPermissions(TenantMenuCatalog::permissionsForMenus($allowedMenus));
+            }
             $user->agencies()->attach($validated['agency_id'], ['tenant_id' => $tenantId]);
 
             // Crée automatiquement la fiche RH liée au professionnel
@@ -181,7 +198,15 @@ class ProfessionalController extends Controller
             'base_salary' => ['required', 'integer', 'min:0'],
             'commission_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'photo' => ['nullable', 'file', 'max:5120'],
+            'has_custom_menus' => ['nullable', 'boolean'],
+            'allowed_menus' => ['nullable', 'array'],
+            'allowed_menus.*' => ['string', Rule::in(TenantMenuCatalog::allKeys())],
         ]);
+
+        $hasCustomMenus = $request->boolean('has_custom_menus') || $request->has('allowed_menus');
+        $allowedMenus = $hasCustomMenus
+            ? array_values(array_unique($validated['allowed_menus'] ?? []))
+            : null;
 
         $photoPath = null;
         if ($request->hasFile('photo')) {
@@ -197,16 +222,23 @@ class ProfessionalController extends Controller
             'comptable' => 'Comptable',
         ];
 
-        DB::transaction(function () use ($professional, $validated, $tenantId, $photoPath, $roleLabels): void {
-            $professional->update([
+        DB::transaction(function () use ($professional, $validated, $tenantId, $photoPath, $roleLabels, $hasCustomMenus, $allowedMenus): void {
+            $updatePayload = [
                 'default_agency_id' => $validated['agency_id'],
                 'name' => $validated['name'],
                 'email' => strtolower($validated['email']),
                 'phone' => $validated['phone'] ?? null,
-            ]);
+            ];
+            if ($hasCustomMenus) {
+                $updatePayload['allowed_menus'] = $allowedMenus;
+            }
+            $professional->update($updatePayload);
 
             setPermissionsTeamId($tenantId);
             $professional->syncRoles([$validated['role']]);
+            if ($hasCustomMenus) {
+                $professional->syncPermissions(TenantMenuCatalog::permissionsForMenus($allowedMenus ?? []));
+            }
             $professional->agencies()->syncWithoutDetaching([$validated['agency_id'] => ['tenant_id' => $tenantId]]);
 
             $employee = Employee::firstOrNew(['user_id' => $professional->id, 'tenant_id' => $tenantId]);

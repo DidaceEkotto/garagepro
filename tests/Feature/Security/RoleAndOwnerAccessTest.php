@@ -1223,4 +1223,102 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->get("http://{$baseDomain}/tableau-de-bord")
             ->assertRedirect("http://{$baseDomain}");
     }
+
+    public function test_professional_custom_sidebar_menu_permissions_create_update_and_enforce(): void
+    {
+        $tenant = Tenant::create([
+            'name' => 'Garage Menus Custom',
+            'slug' => 'garage-menus-custom',
+            'email' => 'menus-custom@example.com',
+            'city' => 'Douala',
+            'status' => Tenant::STATUS_ACTIVE,
+            'subscription_ends_at' => now()->addDays(30),
+        ]);
+
+        $agency = Agency::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Agence Principale',
+            'code' => 'AG01',
+            'is_main' => true,
+            'is_active' => true,
+        ]);
+
+        $owner = User::withoutTenantScope()->create([
+            'tenant_id' => $tenant->id,
+            'default_agency_id' => $agency->id,
+            'name' => 'Patron Menus',
+            'email' => 'patron-menus@example.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecretPass123!'),
+            'is_active' => true,
+            'is_owner' => true,
+        ]);
+
+        app(\App\Services\TenantRoleService::class)->provisionForTenant($tenant);
+        setPermissionsTeamId($tenant->id);
+        $owner->assignRole('gerant');
+
+        $base = "http://{$tenant->slug}.".config('garagepro.tenant_base_domain', 'garagepro.app');
+
+        // 1. La page /professionnels expose le catalogue complet des menus de la sidebar
+        $this->actingAs($owner, 'web')
+            ->get("{$base}/professionnels")
+            ->assertOk()
+            ->assertSee('menuCatalog', false)
+            ->assertSee('roleDefaultMenus', false);
+
+        // 2. Création d'un professionnel avec uniquement Tableau de bord + Clients + Marketplace Produits
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/professionnels", [
+                'name' => 'Commercial Voitures',
+                'email' => 'commercial-menus@example.com',
+                'phone' => '699123456',
+                'password' => 'SecretPass123!',
+                'role' => 'mecanicien',
+                'agency_id' => $agency->id,
+                'gender' => 'M',
+                'marital_status' => 'celibataire',
+                'base_salary' => 150000,
+                'commission_rate' => 5,
+                'has_custom_menus' => true,
+                'allowed_menus' => ['dashboard', 'clients', 'marketplace_products'],
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $staff = User::withoutTenantScope()->where('email', 'commercial-menus@example.com')->firstOrFail();
+        $this->assertSame(['dashboard', 'clients', 'marketplace_products'], $staff->allowed_menus);
+
+        // 3. Le professionnel accède aux menus cochés (Clients, Marketplace Produits), mais est bloqué (403) sur Factures & RH
+        $this->actingAs($staff, 'web')->get("{$base}/tableau-de-bord")->assertOk();
+        $this->actingAs($staff, 'web')->get("{$base}/clients")->assertOk();
+        $this->actingAs($staff, 'web')->get("{$base}/marketplace-gestion/produits")->assertOk();
+        $this->actingAs($staff, 'web')->get("{$base}/factures")->assertForbidden();
+        $this->actingAs($staff, 'web')->get("{$base}/rh")->assertForbidden();
+        $this->actingAs($staff, 'web')->get("{$base}/comptabilite")->assertForbidden();
+
+        // 4. Modification du professionnel : on coche Factures et on décoche Marketplace Produits
+        $this->actingAs($owner, 'web')
+            ->put("{$base}/professionnels/{$staff->id}", [
+                'name' => 'Commercial Voitures',
+                'email' => 'commercial-menus@example.com',
+                'phone' => '699123456',
+                'role' => 'mecanicien',
+                'agency_id' => $agency->id,
+                'gender' => 'M',
+                'marital_status' => 'celibataire',
+                'base_salary' => 160000,
+                'commission_rate' => 5,
+                'has_custom_menus' => true,
+                'allowed_menus' => ['dashboard', 'clients', 'invoices'],
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $staff->refresh();
+        $this->assertSame(['dashboard', 'clients', 'invoices'], $staff->allowed_menus);
+
+        // Effet immédiat : Factures autorisé, Marketplace Produits désormais bloqué (403)
+        $this->actingAs($staff, 'web')->get("{$base}/factures")->assertOk();
+        $this->actingAs($staff, 'web')->get("{$base}/marketplace-gestion/produits")->assertForbidden();
+    }
 }

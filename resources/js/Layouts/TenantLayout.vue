@@ -324,7 +324,45 @@ const userInitials = computed(() => {
 });
 
 const userPermissions = computed(() => auth.value?.user?.permissions ?? []);
+const userAllowedMenus = computed(() => auth.value?.user?.allowedMenus ?? null);
 const isOwner = computed(() => Boolean(auth.value?.user?.isOwner));
+
+const hrefToMenuKey = {
+    '/tableau-de-bord': 'dashboard',
+    '/assistant-ia': 'ai_assistant',
+    '/messagerie': 'messaging',
+    '/reseau-b2b': 'b2b_network',
+    '/clients': 'clients',
+    '/vehicules': 'vehicles',
+    '/flottes': 'fleets',
+    '/rendez-vous': 'appointments',
+    '/planning-atelier': 'planning',
+    '/rappels-entretien': 'maintenance_reminders',
+    '/receptions': 'receptions',
+    '/inspections': 'inspections',
+    '/visite-technique': 'technical_inspection',
+    '/assurances': 'insurance',
+    '/ordres-reparation': 'repair_orders',
+    '/sous-traitance': 'subcontracting',
+    '/devis': 'quotes',
+    '/atelier/mes-or': 'workshop',
+    '/stock': 'inventory',
+    '/outillage-vrac': 'tools_bulk',
+    '/approvisionnement': 'purchasing',
+    '/factures': 'invoices',
+    '/comptabilite': 'accounting',
+    '/rapports': 'reports',
+    '/marketplace-gestion/produits': 'marketplace_products',
+    '/marketplace-gestion/commandes': 'marketplace_orders',
+    '/vitrine-prestations': 'showcase',
+    '/depannage-sos': 'sos',
+    '/apres-vente': 'after_sales',
+    '/agences': 'agencies',
+    '/professionnels': 'professionals',
+    '/rh': 'hr',
+    '/parametres-espace': 'settings',
+    '/affiliation': 'affiliation',
+};
 
 function hasAnyPermission(perms) {
     if (!perms || perms.length === 0) return true;
@@ -334,6 +372,12 @@ function hasAnyPermission(perms) {
 function canSeeMenuItem(item, currentType) {
     if (item.types && !item.types.includes(currentType)) return false;
     if (item.ownerOnly && !isOwner.value) return false;
+    if (!isOwner.value && Array.isArray(userAllowedMenus.value)) {
+        const key = item.menuKey || hrefToMenuKey[item.href];
+        if (key) {
+            return userAllowedMenus.value.includes(key);
+        }
+    }
     return hasAnyPermission(item.permissions);
 }
 

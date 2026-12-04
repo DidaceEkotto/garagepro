@@ -82,6 +82,14 @@ class EnsureTenantUser
             );
         }
 
+        // Contrôle granulaire par menu autorisé (cases à cocher dans /professionnels)
+        if (! $user->isAccountOwner() && is_array($user->allowed_menus)) {
+            $menuKey = \App\Services\TenantMenuCatalog::resolveMenuKeyForPath($request->path());
+            if ($menuKey !== null && ! in_array($menuKey, $user->allowed_menus, true)) {
+                abort(403, 'Accès refusé : ce menu n\'est pas autorisé pour votre compte.');
+            }
+        }
+
         app()->terminating(function () {
             app(AppointmentReminderService::class)->triggerAutomaticCheck();
             app(MaintenanceReminderService::class)->triggerAutomaticCheck();
