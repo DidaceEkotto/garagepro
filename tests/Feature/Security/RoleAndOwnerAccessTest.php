@@ -1705,5 +1705,30 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertSame($maxService->id, $invoice->customer_id);
         $this->assertSame('411-MAX01', $invoice->billing_code);
         $this->assertSame($vehicle->id, $invoice->vehicle_id);
+
+        // 6. Création client sans code -> généré automatiquement (411-XXXX) puis modifiable après création
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/clients", [
+                'name' => 'Client Auto Code',
+                'phone' => '699333333',
+                'type' => 'particulier',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $autoClient = \App\Models\Customer::withoutTenantScope()->where('name', 'Client Auto Code')->firstOrFail();
+        $this->assertMatchesRegularExpression('/^411-\d{4}$/', (string) $autoClient->billing_code);
+
+        $this->actingAs($owner, 'web')
+            ->put("{$base}/clients/{$autoClient->id}", [
+                'name' => 'Client Auto Code',
+                'billing_code' => '411-CUSTOM',
+                'phone' => '699333333',
+                'type' => 'particulier',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('411-CUSTOM', $autoClient->fresh()->billing_code);
     }
 }

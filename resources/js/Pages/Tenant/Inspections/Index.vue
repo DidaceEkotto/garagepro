@@ -1,5 +1,6 @@
 <script setup>
 import FileDropzone from '@/Components/FileDropzone.vue';
+import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
@@ -158,12 +159,12 @@ function countState(checklist, state) {
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Ordre de réparation lié (facultatif)</label>
-                        <select v-model="form.repair_order_id" class="form-select">
-                            <option value="">-- Aucun --</option>
-                            <option v-for="ro in repairOrders" :key="ro.id" :value="ro.id">
-                                {{ ro.order_number }} ({{ ro.vehicle?.license_plate ?? '' }})
-                            </option>
-                        </select>
+                        <RepairOrderAutocomplete
+                            v-model="form.repair_order_id"
+                            :repair-orders="repairOrders"
+                            value-field="id"
+                            placeholder="Rechercher un N° d'OR (optionnel)..."
+                        />
                     </div>
                 </div>
 

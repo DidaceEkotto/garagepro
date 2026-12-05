@@ -6,7 +6,7 @@ import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useLightbox } from '@/composables/useLightbox';
 import { useOfflineSync } from '@/composables/useOfflineSync';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 const { openLightbox } = useLightbox();
 const { isOnline, enqueueOperation, pendingItemsForEntity } = useOfflineSync();
@@ -16,6 +16,7 @@ const props = defineProps({
     customers: Object,
     search: String,
     defaultDialCode: { type: String, default: '+237' },
+    nextBillingCode: { type: String, default: '' },
     countries: { type: Array, default: () => [] },
 });
 
@@ -33,7 +34,7 @@ const form = useForm({
     phone: '',
     email: '',
     type: 'particulier',
-    billing_code: '',
+    billing_code: props.nextBillingCode || '',
     city: '',
     address: '',
     company_name: '',
@@ -156,6 +157,7 @@ async function createCustomer() {
         form.reset();
         form.phone_dial_code = props.defaultDialCode || '+237';
         form.gender = 'homme';
+        form.billing_code = props.nextBillingCode || '';
         window.bootstrap?.Modal.getInstance(document.getElementById('modalAddCustomer'))?.hide();
         return;
     }
@@ -183,7 +185,7 @@ const editForm = useForm({
     phone: '',
     email: '',
     type: 'particulier',
-    billing_code: '',
+    billing_code: props.nextBillingCode || '',
     city: '',
     address: '',
     company_name: '',
@@ -401,8 +403,8 @@ async function updateCustomer() {
                         <input v-model="form.first_name" type="text" class="form-control" />
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label small">Code facturation (comptable)</label>
-                        <input v-model="form.billing_code" type="text" class="form-control text-uppercase" placeholder="Ex: 411-MAX01" />
+                        <label class="form-label small">Code facturation (auto / éditable)</label>
+                        <input v-model="form.billing_code" type="text" class="form-control text-uppercase" placeholder="Ex: 411-0001" />
                     </div>
                 </div>
 

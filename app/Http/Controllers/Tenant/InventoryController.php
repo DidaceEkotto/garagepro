@@ -75,7 +75,10 @@ class InventoryController extends Controller
             'lowStockRestockSuggestions' => $lowStockRestockSuggestions,
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'suppliers' => Supplier::orderBy('name')->get(['id', 'name', 'phone', 'city']),
-            'repairOrders' => RepairOrder::whereNotIn('status', [RepairOrder::STATUS_DELIVERED])->orderByDesc('id')->get(['id', 'order_number']),
+            'repairOrders' => RepairOrder::with(['vehicle:id,license_plate', 'customer:id,name'])
+                ->whereNotIn('status', [RepairOrder::STATUS_DELIVERED])
+                ->orderByDesc('id')
+                ->get(['id', 'order_number', 'vehicle_id', 'customer_id']),
             'mechanics' => Employee::where('is_active', true)->orderBy('full_name')->get(['id', 'full_name', 'role_title']),
             'recentMovements' => StockMovement::with(['part', 'requestedBy'])->latest('id')->take(15)->get(),
         ]);

@@ -1,6 +1,7 @@
 <script setup>
 import DatePickerInput from '@/Components/DatePickerInput.vue';
 import FileDropzone from '@/Components/FileDropzone.vue';
+import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
@@ -714,10 +715,12 @@ function policyStatusBadge(p) {
                     </div>
                     <div v-if="!isInsuranceSpace" class="col-md-4">
                         <label class="form-label small fw-semibold">OR lié (facultatif)</label>
-                        <select v-model="claimForm.repair_order_id" class="form-select">
-                            <option value="">-- Aucun --</option>
-                            <option v-for="ro in claimRepairOrders" :key="ro.id" :value="ro.id">{{ ro.order_number }}</option>
-                        </select>
+                        <RepairOrderAutocomplete
+                            v-model="claimForm.repair_order_id"
+                            :repair-orders="claimRepairOrders"
+                            value-field="id"
+                            placeholder="Rechercher un N° d'OR (optionnel)..."
+                        />
                     </div>
                     <div :class="isInsuranceSpace ? 'col-md-6' : 'col-md-4'">
                         <label class="form-label small fw-semibold">Devis estimé (FCFA)</label>

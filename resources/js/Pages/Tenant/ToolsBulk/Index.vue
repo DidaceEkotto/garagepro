@@ -1,4 +1,5 @@
 <script setup>
+import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
@@ -274,10 +275,12 @@ function submitMove() {
                 </div>
                 <div v-if="moveForm.type === 'sortie'" class="mb-3">
                     <label class="form-label small fw-semibold">OR lié (facultatif)</label>
-                    <select v-model="moveForm.repair_order_id" class="form-select">
-                        <option value="">-- Aucun --</option>
-                        <option v-for="ro in repairOrders" :key="ro.id" :value="ro.id">{{ ro.order_number }}</option>
-                    </select>
+                    <RepairOrderAutocomplete
+                        v-model="moveForm.repair_order_id"
+                        :repair-orders="repairOrders"
+                        value-field="id"
+                        placeholder="Rechercher un N° d'OR (optionnel)..."
+                    />
                 </div>
                 <div class="mb-4">
                     <label class="form-label small fw-semibold">Notes</label>

@@ -1,4 +1,5 @@
 <script setup>
+import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
@@ -307,9 +308,13 @@ function submitClosure() {
             <form @submit.prevent="createInvoice">
                 <div class="mb-3">
                     <label class="form-label small">Ordre de réparation</label>
-                    <select v-model="invoiceForm.repair_order_id" class="form-select" required>
-                        <option v-for="ro in repairOrders" :key="ro.id" :value="ro.id">{{ ro.order_number }} — {{ ro.customer?.name }}</option>
-                    </select>
+                    <RepairOrderAutocomplete
+                        v-model="invoiceForm.repair_order_id"
+                        :repair-orders="repairOrders"
+                        value-field="id"
+                        placeholder="Rechercher un N° d'OR..."
+                        required
+                    />
                 </div>
                 <div class="mb-3 p-2 rounded border bg-light">
                     <label class="form-label small fw-semibold mb-1">Code de facturation / Client payeur (optionnel — si payeur différent)</label>

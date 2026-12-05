@@ -86,6 +86,7 @@ class CustomerController extends Controller
             'customers' => $customers,
             'search' => $search,
             'defaultDialCode' => $defaultDialCode,
+            'nextBillingCode' => $this->nextCustomerBillingCode($tenant?->id ?? $tenantContext->id()),
             'countries' => Country::active()->orderBy('name')->get(['code', 'name', 'dial_code']),
         ]);
     }
@@ -94,10 +95,9 @@ class CustomerController extends Controller
     {
         $data = $request->validated();
         unset($data['photo']);
-        if (array_key_exists('billing_code', $data)) {
-            $bc = strtoupper(trim((string) ($data['billing_code'] ?? '')));
-            $data['billing_code'] = $bc !== '' ? $bc : null;
-        }
+        $tenantId = $tenantContext->id();
+        $bc = strtoupper(trim((string) ($data['billing_code'] ?? '')));
+        $data['billing_code'] = $bc !== '' ? $bc : $this->nextCustomerBillingCode($tenantId);
 
         $tenant = $tenantContext->getTenant();
         $dialCode = trim((string) ($data['phone_dial_code'] ?? ''));
@@ -272,5 +272,23 @@ class CustomerController extends Controller
         );
 
         return back()->with('success', "Message WhatsApp envoyé à « {$customer->name} » ({$phone}).");
+    }
+
+    private function nextCustomerBillingCode(int $tenantId): string
+    {
+        $seq = Customer::withoutTenantScope()
+            ->where('tenant_id', $tenantId)
+            ->count() + 1;
+
+        do {
+            $candidate = '411-'.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+            $exists = Customer::withoutTenantScope()
+                ->where('tenant_id', $tenantId)
+                ->whereRaw('UPPER(billing_code) = ?', [$candidate])
+                ->exists();
+            $seq++;
+        } while ($exists);
+
+        return $candidate;
     }
 }

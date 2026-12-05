@@ -1,5 +1,6 @@
 <script setup>
 import PhoneInput from '@/Components/PhoneInput.vue';
+import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
@@ -177,10 +178,12 @@ function formatMoney(v) {
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">OR lié (facultatif)</label>
-                        <select v-model="form.repair_order_id" class="form-select">
-                            <option value="">-- Optionnel --</option>
-                            <option v-for="ro in repairOrders" :key="ro.id" :value="ro.id">{{ ro.order_number }}</option>
-                        </select>
+                        <RepairOrderAutocomplete
+                            v-model="form.repair_order_id"
+                            :repair-orders="repairOrders"
+                            value-field="id"
+                            placeholder="Rechercher un N° d'OR (optionnel)..."
+                        />
                     </div>
                 </div>
                 <div class="mb-3">

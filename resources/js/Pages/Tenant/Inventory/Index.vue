@@ -1,5 +1,6 @@
 <script setup>
 import PhoneInput from '@/Components/PhoneInput.vue';
+import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
@@ -200,19 +201,15 @@ function submitMovement() {
                 <form class="row g-2 align-items-end" @submit.prevent="submitQuickOrBilling">
                     <div class="col-md-3">
                         <label class="form-label small fw-semibold">1. Numéro d'OR <span class="text-danger">*</span></label>
-                        <input
+                        <RepairOrderAutocomplete
                             v-model="quickOrForm.order_number"
-                            type="text"
-                            list="inventoryRepairOrdersList"
-                            class="form-control"
-                            :class="{ 'is-invalid': quickOrForm.errors.order_number }"
-                            placeholder="Ex: OR-YDE-2026-00001"
+                            :repair-orders="repairOrders"
+                            value-field="order_number"
+                            placeholder="Rechercher un N° d'OR..."
+                            :is-invalid="Boolean(quickOrForm.errors.order_number)"
                             required
                         />
-                        <datalist id="inventoryRepairOrdersList">
-                            <option v-for="ro in repairOrders" :key="`dl-${ro.id}`" :value="ro.order_number" />
-                        </datalist>
-                        <div v-if="quickOrForm.errors.order_number" class="invalid-feedback">{{ quickOrForm.errors.order_number }}</div>
+                        <div v-if="quickOrForm.errors.order_number" class="text-danger small mt-1">{{ quickOrForm.errors.order_number }}</div>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">2. Pièce / Lubrifiant <span class="text-danger">*</span></label>
@@ -371,18 +368,22 @@ function submitMovement() {
                     </div>
                     <div v-if="moveForm.action !== 'transfer'" class="col-md-3">
                         <label class="form-label small">Numéro d'OR</label>
-                        <input
+                        <RepairOrderAutocomplete
                             v-if="moveForm.action === 'issue'"
                             v-model="moveForm.order_number"
-                            type="text"
-                            list="inventoryRepairOrdersList"
-                            class="form-control"
-                            placeholder="Ex: OR-YDE-2026-00001"
+                            :repair-orders="repairOrders"
+                            value-field="order_number"
+                            placeholder="Rechercher un N° d'OR..."
                             required
                         />
-                        <select v-else v-model="moveForm.repair_order_id" class="form-select" required>
-                            <option v-for="ro in repairOrders" :key="ro.id" :value="ro.id">{{ ro.order_number }}</option>
-                        </select>
+                        <RepairOrderAutocomplete
+                            v-else
+                            v-model="moveForm.repair_order_id"
+                            :repair-orders="repairOrders"
+                            value-field="id"
+                            placeholder="Rechercher un N° d'OR..."
+                            required
+                        />
                     </div>
                     <div v-if="moveForm.action === 'issue'" class="col-md-3">
                         <label class="form-label small">Garagiste demandeur (optionnel)</label>
