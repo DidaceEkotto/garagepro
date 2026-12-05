@@ -40,7 +40,6 @@ const createForm = useForm({
     customer_id: '',
     vehicle_id: '',
     assigned_mechanic_id: '',
-    priority: 'normale',
     customer_complaint: '',
     opened_at: new Date().toISOString().slice(0, 10),
     vehicle_brand: '',
@@ -120,9 +119,8 @@ function createOrder() {
     createForm.transform((data) => ({
         agency_id: data.agency_id,
         customer_id: data.customer_id,
-        vehicle_id: data.vehicle_id,
+        vehicle_id: data.vehicle_id || null,
         assigned_mechanic_id: data.assigned_mechanic_id || null,
-        priority: data.priority,
         customer_complaint: data.customer_complaint || null,
         opened_at: data.opened_at || null,
         vehicle_brand: data.vehicle_brand || null,
@@ -200,10 +198,11 @@ function submitTask() {
                                 <td class="fw-bold">{{ o.order_number }}</td>
                                 <td>
                                     <div class="fw-semibold">{{ o.customer?.name }}</div>
-                                    <div class="small text-muted">
+                                    <div v-if="o.vehicle" class="small text-muted">
                                         {{ o.vehicle?.license_plate }}
                                         <span v-if="o.vehicle?.brand || o.vehicle?.model">· {{ [o.vehicle?.brand, o.vehicle?.model].filter(Boolean).join(' ') }}</span>
                                     </div>
+                                    <div v-else class="small text-muted fst-italic">Véhicule à définir</div>
                                     <div v-if="o.customer_complaint" class="small text-info-emphasis mt-1">
                                         <i class="bi bi-chat-left-text me-1"></i>{{ o.customer_complaint }}
                                     </div>
@@ -345,28 +344,21 @@ function submitTask() {
                         </select>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small">Véhicule</label>
-                        <select id="repairOrderVehicleSelect" v-model="createForm.vehicle_id" class="form-select" required>
-                            <option value="">-- Choisir un véhicule --</option>
-                            <option v-for="v in filteredVehicles" :key="v.id" :value="v.id">{{ v.license_plate }} ({{ v.brand }})</option>
+                        <label class="form-label small">Véhicule (facultatif)</label>
+                        <select id="repairOrderVehicleSelect" v-model="createForm.vehicle_id" class="form-select">
+                            <option value="">-- Aucun / À définir plus tard --</option>
+                            <option v-for="v in filteredVehicles" :key="v.id" :value="v.id">
+                                {{ v.license_plate }}{{ v.brand ? ` (${v.brand})` : '' }}
+                            </option>
                         </select>
                     </div>
                 </div>
-                <div class="row g-2 mb-3">
-                    <div class="col-md-7">
-                        <label class="form-label small">Mécanicien</label>
-                        <select v-model="createForm.assigned_mechanic_id" class="form-select">
-                            <option value="">-- À affecter --</option>
-                            <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
-                        </select>
-                    </div>
-                    <div class="col-md-5">
-                        <label class="form-label small">Priorité</label>
-                        <select v-model="createForm.priority" class="form-select">
-                            <option value="normale">Normale</option>
-                            <option value="urgente">Urgente</option>
-                        </select>
-                    </div>
+                <div class="mb-3">
+                    <label class="form-label small">Mécanicien (facultatif)</label>
+                    <select v-model="createForm.assigned_mechanic_id" class="form-select">
+                        <option value="">-- À affecter plus tard --</option>
+                        <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
+                    </select>
                 </div>
 
                 <!-- Informations véhicule à l'ouverture de l'OR -->
@@ -376,8 +368,14 @@ function submitTask() {
                     </div>
                     <div class="row g-2">
                         <div class="col-md-6">
-                            <label class="form-label small">N° de Châssis (VIN) <span class="text-danger">*</span></label>
-                            <input v-model="createForm.vehicle_vin" type="text" class="form-control form-control-sm" placeholder="Ex: JTDBR32E000123456" required />
+                            <label class="form-label small">N° de Châssis (VIN) <span v-if="createForm.vehicle_id" class="text-danger">*</span></label>
+                            <input
+                                v-model="createForm.vehicle_vin"
+                                type="text"
+                                class="form-control form-control-sm"
+                                placeholder="Ex: JTDBR32E000123456"
+                                :required="Boolean(createForm.vehicle_id)"
+                            />
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small">Marque (optionnel)</label>

@@ -62,7 +62,7 @@ class RepairOrderController extends Controller
             $agency = Agency::find($data['agency_id']);
 
             // Met à jour la fiche véhicule avec les informations saisies à l'ouverture de l'OR
-            $vehicle = Vehicle::find($data['vehicle_id']);
+            $vehicle = ! empty($data['vehicle_id']) ? Vehicle::find($data['vehicle_id']) : null;
             if ($vehicle) {
                 $vehUpdates = [];
                 if (array_key_exists('vehicle_brand', $data)) {
@@ -91,7 +91,7 @@ class RepairOrderController extends Controller
             $order = RepairOrder::create([
                 'agency_id' => $data['agency_id'],
                 'customer_id' => $data['customer_id'],
-                'vehicle_id' => $data['vehicle_id'],
+                'vehicle_id' => $data['vehicle_id'] ?? null,
                 'reception_id' => $data['reception_id'] ?? null,
                 'assigned_mechanic_id' => $data['assigned_mechanic_id'] ?? null,
                 'tenant_id' => $tenantId,

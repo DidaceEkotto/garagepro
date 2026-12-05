@@ -1589,5 +1589,21 @@ class RoleAndOwnerAccessTest extends TestCase
 
         $this->assertSame(8, $part->fresh()->quantity_on_hand);
         $this->assertSame(25000, $order->fresh()->subtotal_ht);
+
+        // 6. Ouverture d'un OR sans véhicule, sans priorité et sans mécanicien (tous facultatifs)
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/ordres-reparation", [
+                'agency_id' => $agency->id,
+                'customer_id' => $customer->id,
+                'customer_complaint' => 'Client passe demain avec le véhicule',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $orNoVeh = \App\Models\RepairOrder::withoutTenantScope()
+            ->where('customer_complaint', 'Client passe demain avec le véhicule')
+            ->firstOrFail();
+        $this->assertNull($orNoVeh->vehicle_id);
+        $this->assertNull($orNoVeh->assigned_mechanic_id);
     }
 }
