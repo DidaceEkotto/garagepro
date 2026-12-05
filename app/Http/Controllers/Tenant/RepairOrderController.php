@@ -65,6 +65,12 @@ class RepairOrderController extends Controller
             $vehicle = Vehicle::find($data['vehicle_id']);
             if ($vehicle) {
                 $vehUpdates = [];
+                if (array_key_exists('vehicle_brand', $data)) {
+                    $brandVal = trim((string) ($data['vehicle_brand'] ?? ''));
+                    if ($brandVal !== '') {
+                        $vehUpdates['brand'] = $brandVal;
+                    }
+                }
                 if (! empty($data['vehicle_vin'])) {
                     $vehUpdates['vin'] = strtoupper(trim($data['vehicle_vin']));
                 }
@@ -92,6 +98,7 @@ class RepairOrderController extends Controller
                 'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agency?->code),
                 'status' => $status,
                 'priority' => $data['priority'] ?? 'normale',
+                'customer_complaint' => $data['customer_complaint'] ?? null,
                 'fault_codes' => ! empty($data['fault_codes']) ? $data['fault_codes'] : null,
                 'diagnostic_notes' => $data['diagnostic_notes'] ?? null,
                 'diagnostic_started_at' => $diagnosticStartedAt,

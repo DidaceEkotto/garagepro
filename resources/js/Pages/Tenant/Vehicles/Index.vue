@@ -364,8 +364,8 @@ async function createVehicle() {
                         <div v-if="form.errors.license_plate" class="invalid-feedback">{{ form.errors.license_plate }}</div>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small">Marque <span class="text-danger">*</span></label>
-                        <input v-model="form.brand" type="text" class="form-control" placeholder="Toyota" required />
+                        <label class="form-label small">Marque (facultatif)</label>
+                        <input v-model="form.brand" type="text" class="form-control" placeholder="Ex: Toyota (saisie libre)" />
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Modèle <span class="text-danger">*</span></label>
@@ -456,8 +456,8 @@ async function createVehicle() {
                         <input v-model="editForm.license_plate" type="text" class="form-control" required />
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small fw-semibold">Marque <span class="text-danger">*</span></label>
-                        <input v-model="editForm.brand" type="text" class="form-control" required />
+                        <label class="form-label small fw-semibold">Marque (facultatif)</label>
+                        <input v-model="editForm.brand" type="text" class="form-control" placeholder="Saisie libre" />
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">Modèle <span class="text-danger">*</span></label>

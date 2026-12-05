@@ -86,21 +86,34 @@ class InventoryController extends Controller
         $this->authorize('create', Part::class);
 
         $tenantId = $tenantContext->id();
+        $rawCoef = str_replace(',', '.', trim((string) $request->input('margin_coefficient', '')));
+        $coefValue = ($rawCoef !== '' && is_numeric($rawCoef) && (float) $rawCoef >= 0) ? round((float) $rawCoef, 3) : null;
+
         $validated = $request->validate([
             'agency_id' => ['required', 'integer', Rule::exists('agencies', 'id')->where('tenant_id', $tenantId)],
             'sku' => ['required', 'string', 'max:60'],
             'name' => ['required', 'string', 'max:180'],
-            'category' => ['required', Rule::in(['piece', 'consommable', 'accessoire'])],
+            'category' => ['required', Rule::in(['piece', 'consommable', 'lubrifiant', 'accessoire'])],
             'condition' => ['required', Rule::in(['neuve', 'occasion', 'adaptable'])],
             'location' => ['nullable', 'string', 'max:80'],
             'quantity_on_hand' => ['required', 'integer', 'min:0'],
             'min_threshold' => ['required', 'integer', 'min:0'],
             'purchase_price' => ['required', 'integer', 'min:0'],
-            'selling_price' => ['required', 'integer', 'min:0'],
+            'selling_price' => ['nullable', 'integer', 'min:0'],
         ]);
+
+        $sellingPrice = isset($validated['selling_price'])
+            ? (int) $validated['selling_price']
+            : ($coefValue !== null ? (int) round((int) $validated['purchase_price'] * $coefValue) : 0);
+
+        if ($coefValue !== null && $coefValue > 0 && $sellingPrice === 0 && (int) $validated['purchase_price'] > 0) {
+            $sellingPrice = (int) round((int) $validated['purchase_price'] * $coefValue);
+        }
 
         Part::create([
             ...$validated,
+            'margin_coefficient' => $coefValue,
+            'selling_price' => $sellingPrice,
             'tenant_id' => $tenantId,
             'quantity_reserved' => 0,
         ]);
@@ -115,7 +128,7 @@ class InventoryController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'phone' => ['nullable', 'string', 'max:50'],
-            'email' => ['required', 'email', 'max:150'],
+            'email' => ['nullable', 'email', 'max:150'],
             'address' => ['nullable', 'string', 'max:255'],
             'city' => ['nullable', 'string', 'max:100'],
             'tax_id' => ['nullable', 'string', 'max:80'],
@@ -151,17 +164,60 @@ class InventoryController extends Controller
         $this->authorize('update', $part);
 
         $validated = $request->validate([
-            'repair_order_id' => ['required', 'integer', Rule::exists('repair_orders', 'id')->where('tenant_id', $part->tenant_id)],
-            'requested_by_employee_id' => ['required', 'integer', Rule::exists('employees', 'id')->where('tenant_id', $part->tenant_id)],
+            'repair_order_id' => ['nullable', 'integer', Rule::exists('repair_orders', 'id')->where('tenant_id', $part->tenant_id)],
+            'order_number' => ['nullable', 'string', 'max:60'],
+            'requested_by_employee_id' => [
+                Rule::requiredIf(! $request->filled('order_number') && ! $request->boolean('bill_to_order')),
+                'nullable',
+                'integer',
+                Rule::exists('employees', 'id')->where('tenant_id', $part->tenant_id),
+            ],
             'quantity' => ['required', 'integer', 'min:1'],
             'from_reservation' => ['nullable', 'boolean'],
+            'bill_to_order' => ['nullable', 'boolean'],
         ]);
 
-        $order = RepairOrder::findOrFail($validated['repair_order_id']);
-        $mechanic = Employee::findOrFail($validated['requested_by_employee_id']);
-        $stockService->issueToRepairOrder($part, $validated['quantity'], $order, $request->user('web'), (bool) ($validated['from_reservation'] ?? false), $mechanic);
+        $order = null;
+        if (! empty($validated['repair_order_id'])) {
+            $order = RepairOrder::findOrFail($validated['repair_order_id']);
+        } elseif (! empty($validated['order_number'])) {
+            $orderNumber = strtoupper(trim((string) $validated['order_number']));
+            $order = RepairOrder::where('tenant_id', $part->tenant_id)
+                ->whereRaw('UPPER(order_number) = ?', [$orderNumber])
+                ->first();
+            if (! $order) {
+                return back()->withErrors([
+                    'order_number' => "Aucun ordre de réparation trouvé avec le numéro « {$orderNumber} ».",
+                ]);
+            }
+        } else {
+            return back()->withErrors([
+                'order_number' => 'Veuillez saisir ou sélectionner un numéro d\'OR.',
+            ]);
+        }
 
-        return back()->with('success', "Sortie de pièce enregistrée (demandée par {$mechanic->full_name}).");
+        $mechanic = ! empty($validated['requested_by_employee_id'])
+            ? Employee::find($validated['requested_by_employee_id'])
+            : null;
+
+        $billToOrder = $request->has('bill_to_order') ? $request->boolean('bill_to_order') : true;
+
+        $stockService->issueToRepairOrder(
+            $part,
+            (int) $validated['quantity'],
+            $order,
+            $request->user('web'),
+            (bool) ($validated['from_reservation'] ?? false),
+            $mechanic,
+            $billToOrder
+        );
+
+        $msg = "Pièce « {$part->name} » (×{$validated['quantity']}) facturée sur l'OR {$order->order_number}.";
+        if ($mechanic) {
+            $msg .= " (Demandée par {$mechanic->full_name})";
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function transfer(Request $request, Part $part, StockService $stockService): RedirectResponse

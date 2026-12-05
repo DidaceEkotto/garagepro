@@ -1496,4 +1496,98 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertGuest('web');
         $this->assertNotSame($originalRemember, $owner->fresh()->remember_token);
     }
+
+    public function test_or_optional_brand_customer_complaint_and_stock_lubrifiant_coefficient_and_or_billing(): void
+    {
+        [$tenant, $owner] = $this->createGarageTeam();
+        $agency = \App\Models\Agency::withoutTenantScope()->where('tenant_id', $tenant->id)->firstOrFail();
+        $base = 'http://garage-perm-pro.mboacar.com';
+
+        $customer = \App\Models\Customer::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Client Atelier',
+            'phone' => '+237699001122',
+        ]);
+
+        // 1. Création véhicule sans marque (facultatif)
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/vehicules", [
+                'customer_id' => $customer->id,
+                'license_plate' => 'LT 999 ZZ',
+                'brand' => '',
+                'model' => 'Berline',
+                'fuel_type' => 'essence',
+                'transmission' => 'manuelle',
+                'mileage' => 45000,
+                'vin' => 'JTDBR32E000999999',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $vehicle = \App\Models\Vehicle::withoutTenantScope()->where('license_plate', 'LT 999 ZZ')->firstOrFail();
+        $this->assertNull($vehicle->brand);
+
+        // 2. Ouverture d'un OR avec marque saisie librement + ressenti client
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/ordres-reparation", [
+                'agency_id' => $agency->id,
+                'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id,
+                'priority' => 'normale',
+                'vehicle_brand' => 'Suzuki',
+                'vehicle_vin' => 'JTDBR32E000999999',
+                'customer_complaint' => 'Bruit suspect au freinage avant droit',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $order = \App\Models\RepairOrder::withoutTenantScope()->where('vehicle_id', $vehicle->id)->firstOrFail();
+        $this->assertSame('Suzuki', $vehicle->fresh()->brand);
+        $this->assertSame('Bruit suspect au freinage avant droit', $order->customer_complaint);
+
+        // 3. Fournisseur sans email ni NIU/RCCM
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/stock/fournisseurs", [
+                'name' => 'Fournisseur Express',
+                'phone' => '699445566',
+                'email' => '',
+                'tax_id' => '',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        // 4. Ajout pièce catégorie 'lubrifiant' avec coefficient utilisant une virgule ('1,25')
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/stock/pieces", [
+                'agency_id' => $agency->id,
+                'sku' => 'LUB-5W30-5L',
+                'name' => 'Huile Moteur 5W30',
+                'category' => 'lubrifiant',
+                'condition' => 'neuve',
+                'quantity_on_hand' => 10,
+                'min_threshold' => 2,
+                'purchase_price' => 10000,
+                'margin_coefficient' => '1,25',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $part = \App\Models\Part::withoutTenantScope()->where('sku', 'LUB-5W30-5L')->firstOrFail();
+        $this->assertSame('lubrifiant', $part->category);
+        $this->assertEquals(1.25, $part->margin_coefficient);
+        $this->assertSame(12500, $part->selling_price);
+
+        // 5. Sortie et facturation directe sur le numéro d'OR sans avoir besoin du client ni d'un mécanicien
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/stock/pieces/{$part->id}/sortie", [
+                'order_number' => $order->order_number,
+                'quantity' => 2,
+                'bill_to_order' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(8, $part->fresh()->quantity_on_hand);
+        $this->assertSame(25000, $order->fresh()->subtotal_ht);
+    }
 }

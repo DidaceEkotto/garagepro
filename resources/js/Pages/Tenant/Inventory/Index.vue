@@ -3,7 +3,7 @@ import PhoneInput from '@/Components/PhoneInput.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
     parts: Object,
@@ -50,8 +50,32 @@ const partForm = useForm({
     quantity_on_hand: 10,
     min_threshold: 2,
     purchase_price: 0,
+    margin_coefficient: '',
     selling_price: 0,
 });
+
+function normalizeDecimalInput(val) {
+    return String(val ?? '').replace(/,/g, '.');
+}
+
+function handleCoefficientInput(event) {
+    const normalized = normalizeDecimalInput(event?.target?.value ?? partForm.margin_coefficient);
+    partForm.margin_coefficient = normalized;
+    const coef = parseFloat(normalized);
+    if (!Number.isNaN(coef) && coef > 0 && Number(partForm.purchase_price) >= 0) {
+        partForm.selling_price = Math.round(Number(partForm.purchase_price) * coef);
+    }
+}
+
+watch(
+    () => partForm.purchase_price,
+    (newPurchase) => {
+        const coef = parseFloat(normalizeDecimalInput(partForm.margin_coefficient));
+        if (!Number.isNaN(coef) && coef > 0 && Number(newPurchase) >= 0) {
+            partForm.selling_price = Math.round(Number(newPurchase) * coef);
+        }
+    }
+);
 
 const supplierForm = useForm({
     name: '',
@@ -66,16 +90,47 @@ const supplierForm = useForm({
 
 const moveForm = useForm({
     action: 'issue',
+    order_number: props.repairOrders?.[0]?.order_number ?? '',
     repair_order_id: props.repairOrders?.[0]?.id ?? '',
-    requested_by_employee_id: props.mechanics?.[0]?.id ?? '',
+    requested_by_employee_id: '',
     target_agency_id: props.agencies?.[0]?.id ?? '',
     quantity: 1,
+    bill_to_order: true,
 });
 
+const quickOrForm = useForm({
+    order_number: '',
+    part_id: props.parts?.data?.[0]?.id ?? '',
+    quantity: 1,
+    requested_by_employee_id: '',
+    bill_to_order: true,
+});
+
+const selectedQuickPart = computed(() =>
+    (props.parts?.data ?? []).find((p) => Number(p.id) === Number(quickOrForm.part_id)) ?? null
+);
+
+const quickOrTotalPreview = computed(() => {
+    if (!selectedQuickPart.value) return 0;
+    return Number(quickOrForm.quantity || 0) * Number(selectedQuickPart.value.selling_price || 0);
+});
+
+function submitQuickOrBilling() {
+    if (!quickOrForm.part_id || !quickOrForm.order_number?.trim()) return;
+    quickOrForm.post(`/stock/pieces/${quickOrForm.part_id}/sortie`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            quickOrForm.reset('quantity', 'requested_by_employee_id');
+            quickOrForm.quantity = 1;
+        },
+    });
+}
+
 function createPart() {
+    partForm.margin_coefficient = normalizeDecimalInput(partForm.margin_coefficient);
     partForm.post('/stock/pieces', {
         onSuccess: () => {
-            partForm.reset('sku', 'name', 'location', 'purchase_price', 'selling_price');
+            partForm.reset('sku', 'name', 'location', 'purchase_price', 'margin_coefficient', 'selling_price');
             window.bootstrap?.Modal.getInstance(document.getElementById('modalAddPart'))?.hide();
         },
     });
@@ -125,6 +180,66 @@ function submitMovement() {
                 <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalAddPart">
                     <i class="bi bi-plus-circle me-1"></i>Nouvelle pièce
                 </button>
+            </div>
+        </div>
+
+        <!-- Facturation / Sortie directe de pièce par N° d'OR (sans avoir besoin du client) -->
+        <div class="card border-0 shadow-sm border-start border-4 border-primary mb-4">
+            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h2 class="h6 fw-bold text-primary mb-0">
+                        <i class="bi bi-wrench-adjustable-circle me-2"></i>Facturer une pièce directement sur un N° d'OR
+                    </h2>
+                    <p class="text-muted small mb-0">Entrez d'abord le numéro d'OR (sans avoir besoin du client), choisissez la pièce et facturez directement dans l'OR.</p>
+                </div>
+                <span v-if="quickOrTotalPreview > 0" class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+                    Montant OR : {{ new Intl.NumberFormat('fr-FR').format(quickOrTotalPreview) }} FCFA
+                </span>
+            </div>
+            <div class="card-body py-3">
+                <form class="row g-2 align-items-end" @submit.prevent="submitQuickOrBilling">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">1. Numéro d'OR <span class="text-danger">*</span></label>
+                        <input
+                            v-model="quickOrForm.order_number"
+                            type="text"
+                            list="inventoryRepairOrdersList"
+                            class="form-control"
+                            :class="{ 'is-invalid': quickOrForm.errors.order_number }"
+                            placeholder="Ex: OR-YDE-2026-00001"
+                            required
+                        />
+                        <datalist id="inventoryRepairOrdersList">
+                            <option v-for="ro in repairOrders" :key="`dl-${ro.id}`" :value="ro.order_number" />
+                        </datalist>
+                        <div v-if="quickOrForm.errors.order_number" class="invalid-feedback">{{ quickOrForm.errors.order_number }}</div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">2. Pièce / Lubrifiant <span class="text-danger">*</span></label>
+                        <select v-model="quickOrForm.part_id" class="form-select" required>
+                            <option value="">-- Choisir une pièce --</option>
+                            <option v-for="p in parts.data" :key="`qp-${p.id}`" :value="p.id">
+                                {{ p.sku }} — {{ p.name }} (Stock: {{ p.quantity_on_hand }} · {{ new Intl.NumberFormat('fr-FR').format(p.selling_price) }} FCFA)
+                            </option>
+                        </select>
+                    </div>
+                    <div class="col-md-1">
+                        <label class="form-label small fw-semibold">Qté</label>
+                        <input v-model.number="quickOrForm.quantity" type="number" min="1" class="form-control" required />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small">Demandeur (opt.)</label>
+                        <select v-model="quickOrForm.requested_by_employee_id" class="form-select">
+                            <option value="">-- Optionnel --</option>
+                            <option v-for="m in mechanics" :key="`qm-${m.id}`" :value="m.id">{{ m.full_name }}</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-primary w-100" :disabled="quickOrForm.processing">
+                            <i class="bi bi-receipt me-1"></i>Facturer dans l'OR
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
 
@@ -255,15 +370,24 @@ function submitMovement() {
                         </select>
                     </div>
                     <div v-if="moveForm.action !== 'transfer'" class="col-md-3">
-                        <label class="form-label small">Ordre de réparation</label>
-                        <select v-model="moveForm.repair_order_id" class="form-select" required>
+                        <label class="form-label small">Numéro d'OR</label>
+                        <input
+                            v-if="moveForm.action === 'issue'"
+                            v-model="moveForm.order_number"
+                            type="text"
+                            list="inventoryRepairOrdersList"
+                            class="form-control"
+                            placeholder="Ex: OR-YDE-2026-00001"
+                            required
+                        />
+                        <select v-else v-model="moveForm.repair_order_id" class="form-select" required>
                             <option v-for="ro in repairOrders" :key="ro.id" :value="ro.id">{{ ro.order_number }}</option>
                         </select>
                     </div>
                     <div v-if="moveForm.action === 'issue'" class="col-md-3">
-                        <label class="form-label small">Garagiste demandeur <span class="text-danger">*</span></label>
-                        <select v-model="moveForm.requested_by_employee_id" class="form-select" required>
-                            <option value="">-- Sélectionner le garagiste --</option>
+                        <label class="form-label small">Garagiste demandeur (optionnel)</label>
+                        <select v-model="moveForm.requested_by_employee_id" class="form-select">
+                            <option value="">-- Optionnel --</option>
                             <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.full_name }} ({{ m.role_title }})</option>
                         </select>
                         <div v-if="moveForm.errors.requested_by_employee_id" class="text-danger small">{{ moveForm.errors.requested_by_employee_id }}</div>
@@ -330,6 +454,7 @@ function submitMovement() {
                         <select v-model="partForm.category" class="form-select">
                             <option value="piece">Pièce</option>
                             <option value="consommable">Consommable</option>
+                            <option value="lubrifiant">Lubrifiant</option>
                             <option value="accessoire">Accessoire</option>
                         </select>
                     </div>
@@ -349,11 +474,22 @@ function submitMovement() {
                     </div>
                 </div>
                 <div class="row g-2 mb-4">
-                    <div class="col-6">
+                    <div class="col-4">
                         <label class="form-label small">Prix achat (FCFA)</label>
                         <input v-model.number="partForm.purchase_price" type="number" min="0" class="form-control" required />
                     </div>
-                    <div class="col-6">
+                    <div class="col-4">
+                        <label class="form-label small">Coefficient</label>
+                        <input
+                            :value="partForm.margin_coefficient"
+                            type="text"
+                            inputmode="decimal"
+                            class="form-control"
+                            placeholder="Ex: 1.2 ou 1,4"
+                            @input="handleCoefficientInput"
+                        />
+                    </div>
+                    <div class="col-4">
                         <label class="form-label small">Prix vente (FCFA)</label>
                         <input v-model.number="partForm.selling_price" type="number" min="0" class="form-control" required />
                     </div>
@@ -373,8 +509,8 @@ function submitMovement() {
                         <input v-model="supplierForm.name" type="text" class="form-control" required />
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label small">E-mail (obligatoire pour les commandes)</label>
-                        <input v-model="supplierForm.email" type="email" class="form-control" required />
+                        <label class="form-label small">E-mail (facultatif)</label>
+                        <input v-model="supplierForm.email" type="email" class="form-control" />
                     </div>
                 </div>
                 <div class="row g-2 mb-3">
@@ -397,7 +533,7 @@ function submitMovement() {
                         <input v-model="supplierForm.address" type="text" class="form-control" />
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label small">NIU / RCCM</label>
+                        <label class="form-label small">NIU / RCCM (facultatif)</label>
                         <input v-model="supplierForm.tax_id" type="text" class="form-control" />
                     </div>
                 </div>

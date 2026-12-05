@@ -3,7 +3,7 @@ import StaticModal from '@/Components/StaticModal.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 
 const props = defineProps({
     invoices: Object,
@@ -72,6 +72,23 @@ const invoiceForm = useForm({
         { type: 'main_oeuvre', description: 'Prestation atelier', quantity: 1, unit_price: 50000 },
     ],
 });
+
+watch(
+    () => invoiceForm.repair_order_id,
+    (roId) => {
+        const ro = (props.repairOrders ?? []).find((r) => Number(r.id) === Number(roId));
+        const movements = ro?.stock_movements ?? [];
+        if (movements.length > 0) {
+            invoiceForm.items = movements.map((mv) => ({
+                type: mv.part?.category === 'consommable' || mv.part?.category === 'lubrifiant' ? 'consommable' : 'piece',
+                description: mv.part?.name ?? 'Pièce atelier',
+                quantity: Math.max(1, Math.abs(Number(mv.quantity || 1))),
+                unit_price: Number(mv.part?.selling_price ?? 0),
+            }));
+        }
+    },
+    { immediate: true }
+);
 
 const payForm = useForm({
     payment_method: 'especes',

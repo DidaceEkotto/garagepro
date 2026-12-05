@@ -41,15 +41,13 @@ const createForm = useForm({
     vehicle_id: '',
     assigned_mechanic_id: '',
     priority: 'normale',
+    customer_complaint: '',
     opened_at: new Date().toISOString().slice(0, 10),
+    vehicle_brand: '',
     vehicle_vin: '',
     vehicle_license_plate: '',
     vehicle_mileage: '',
     vehicle_first_registration_date: '',
-    diagnostic_action: '',
-    fault_codes_text: '',
-    diagnostic_notes: '',
-    tasks: [],
 });
 
 const selectedAgencyCode = computed(() => {
@@ -62,6 +60,7 @@ watch(
     (vehId) => {
         const v = (props.vehicles ?? []).find((item) => Number(item.id) === Number(vehId));
         if (v) {
+            createForm.vehicle_brand = v.brand ?? '';
             createForm.vehicle_vin = v.vin ?? '';
             createForm.vehicle_license_plate = v.license_plate ?? '';
             createForm.vehicle_mileage = v.mileage ?? '';
@@ -69,18 +68,6 @@ watch(
         }
     }
 );
-
-function addCreateTask() {
-    createForm.tasks.push({
-        title: '',
-        bay_name: 'Pont 1',
-        estimated_minutes: 60,
-    });
-}
-
-function removeCreateTask(index) {
-    createForm.tasks.splice(index, 1);
-}
 
 const diagForm = useForm({
     action: 'finish',
@@ -130,25 +117,32 @@ watch(
 );
 
 function createOrder() {
-    const codes = createForm.fault_codes_text
-        .split(',')
-        .map((c) => c.trim())
-        .filter(Boolean);
-
     createForm.transform((data) => ({
         agency_id: data.agency_id,
         customer_id: data.customer_id,
         vehicle_id: data.vehicle_id,
         assigned_mechanic_id: data.assigned_mechanic_id || null,
         priority: data.priority,
-        diagnostic_action: data.diagnostic_action || null,
-        fault_codes: codes,
-        diagnostic_notes: data.diagnostic_notes || null,
-        tasks: data.tasks.filter((t) => t.title && t.title.trim() !== ''),
+        customer_complaint: data.customer_complaint || null,
+        opened_at: data.opened_at || null,
+        vehicle_brand: data.vehicle_brand || null,
+        vehicle_vin: data.vehicle_vin || null,
+        vehicle_license_plate: data.vehicle_license_plate || null,
+        vehicle_mileage: data.vehicle_mileage === '' || data.vehicle_mileage === null ? null : Number(data.vehicle_mileage),
+        vehicle_first_registration_date: data.vehicle_first_registration_date || null,
     })).post('/ordres-reparation', {
         onSuccess: () => {
-            createForm.reset('customer_id', 'vehicle_id', 'assigned_mechanic_id', 'diagnostic_action', 'fault_codes_text', 'diagnostic_notes');
-            createForm.tasks = [];
+            createForm.reset(
+                'customer_id',
+                'vehicle_id',
+                'assigned_mechanic_id',
+                'customer_complaint',
+                'vehicle_brand',
+                'vehicle_vin',
+                'vehicle_license_plate',
+                'vehicle_mileage',
+                'vehicle_first_registration_date'
+            );
             syncVehicleSelect2();
             window.bootstrap?.Modal.getInstance(document.getElementById('modalAddOrder'))?.hide();
         },
@@ -206,7 +200,13 @@ function submitTask() {
                                 <td class="fw-bold">{{ o.order_number }}</td>
                                 <td>
                                     <div class="fw-semibold">{{ o.customer?.name }}</div>
-                                    <div class="small text-muted">{{ o.vehicle?.license_plate }}</div>
+                                    <div class="small text-muted">
+                                        {{ o.vehicle?.license_plate }}
+                                        <span v-if="o.vehicle?.brand || o.vehicle?.model">· {{ [o.vehicle?.brand, o.vehicle?.model].filter(Boolean).join(' ') }}</span>
+                                    </div>
+                                    <div v-if="o.customer_complaint" class="small text-info-emphasis mt-1">
+                                        <i class="bi bi-chat-left-text me-1"></i>{{ o.customer_complaint }}
+                                    </div>
                                 </td>
                                 <td>{{ o.mechanic?.name ?? 'Non affecté' }}</td>
                                 <td><span class="badge bg-primary">{{ o.status }}</span></td>
@@ -380,71 +380,38 @@ function submitTask() {
                             <input v-model="createForm.vehicle_vin" type="text" class="form-control form-control-sm" placeholder="Ex: JTDBR32E000123456" required />
                         </div>
                         <div class="col-md-3">
+                            <label class="form-label small">Marque (optionnel)</label>
+                            <input v-model="createForm.vehicle_brand" type="text" class="form-control form-control-sm" placeholder="Saisie libre..." />
+                        </div>
+                        <div class="col-md-3">
                             <label class="form-label small">Immatriculation</label>
                             <input v-model="createForm.vehicle_license_plate" type="text" class="form-control form-control-sm" placeholder="LT 123 AB" />
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small">Date de l'OR</label>
                             <input v-model="createForm.opened_at" type="date" class="form-control form-control-sm" />
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small">Kilométrage actuel (km)</label>
                             <input v-model.number="createForm.vehicle_mileage" type="number" min="0" class="form-control form-control-sm" placeholder="Ex: 85000" />
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small">1ère mise en circulation</label>
                             <input v-model="createForm.vehicle_first_registration_date" type="date" class="form-control form-control-sm" />
                         </div>
                     </div>
                 </div>
 
-                <div class="border rounded p-3 mb-3 bg-light">
-                    <div class="fw-semibold small mb-2">Diagnostic initial (optionnel)</div>
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-6">
-                            <label class="form-label small">Codes défauts (séparés par virgule)</label>
-                            <input v-model="createForm.fault_codes_text" type="text" class="form-control form-control-sm" placeholder="P0300, C1201" />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small">Chrono diagnostic</label>
-                            <select v-model="createForm.diagnostic_action" class="form-select form-select-sm">
-                                <option value="">-- Plus tard --</option>
-                                <option value="start">Démarrer diagnostic</option>
-                                <option value="finish">Terminer diagnostic</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div>
-                        <label class="form-label small">Notes d'inspection</label>
-                        <textarea v-model="createForm.diagnostic_notes" rows="2" class="form-control form-control-sm" placeholder="Symptômes constatés..."></textarea>
-                    </div>
-                </div>
-
                 <div class="border rounded p-3 mb-4 bg-light">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="fw-semibold small">Tâches à planifier (optionnel)</span>
-                        <button type="button" class="btn btn-outline-primary btn-sm" @click="addCreateTask">+ Ajouter une tâche</button>
-                    </div>
-                    <div v-if="!createForm.tasks.length" class="text-muted small">
-                        Aucune tâche ajoutée pour le moment. Vous pouvez en ajouter maintenant ou plus tard.
-                    </div>
-                    <div v-for="(task, idx) in createForm.tasks" :key="idx" class="row g-2 align-items-end mb-2">
-                        <div class="col-md-6">
-                            <label class="form-label small mb-1">Intitulé de la tâche</label>
-                            <input v-model="task.title" type="text" class="form-control form-control-sm" placeholder="Ex: Vidange + filtre à huile" required />
-                        </div>
-                        <div class="col-md-3">
-                            <label class="form-label small mb-1">Pont / Baie</label>
-                            <input v-model="task.bay_name" type="text" class="form-control form-control-sm" />
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small mb-1">Durée (min)</label>
-                            <input v-model.number="task.estimated_minutes" type="number" min="10" class="form-control form-control-sm" required />
-                        </div>
-                        <div class="col-md-1 text-end">
-                            <button type="button" class="btn btn-outline-danger btn-sm" title="Retirer" @click="removeCreateTask(idx)">&times;</button>
-                        </div>
-                    </div>
+                    <label class="form-label fw-semibold small mb-2">
+                        <i class="bi bi-chat-left-text text-primary me-1"></i>Ressenti client / Problèmes signalés par le client
+                    </label>
+                    <textarea
+                        v-model="createForm.customer_complaint"
+                        rows="3"
+                        class="form-control form-control-sm"
+                        placeholder="Ex: Bruit à l'avant droit au freinage, voyant moteur allumé, climatisation faible..."
+                    ></textarea>
                 </div>
 
                 <div class="d-flex justify-content-end gap-2">

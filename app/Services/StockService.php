@@ -53,13 +53,14 @@ class StockService
         RepairOrder $order,
         User $actor,
         bool $fromReservation = false,
-        ?Employee $requestedBy = null
+        ?Employee $requestedBy = null,
+        bool $billToOrder = true
     ): void {
         if ($qty <= 0) {
             throw new InvalidArgumentException('La quantité doit être supérieure à zéro.');
         }
 
-        DB::transaction(function () use ($part, $qty, $order, $actor, $fromReservation, $requestedBy): void {
+        DB::transaction(function () use ($part, $qty, $order, $actor, $fromReservation, $requestedBy, $billToOrder): void {
             $locked = Part::where('id', $part->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->quantity_on_hand < $qty) {
@@ -73,6 +74,29 @@ class StockService
                 $locked->decrement('quantity_reserved', $release);
             }
 
+            $noteParts = [];
+            if ($billToOrder) {
+                $lineTotal = $qty * (int) $locked->selling_price;
+                $noteParts[] = 'Facturé sur '.$order->order_number.' ('.number_format($lineTotal, 0, ',', ' ').' FCFA)';
+
+                $lockedOrder = RepairOrder::where('id', $order->id)->lockForUpdate()->first();
+                if ($lockedOrder) {
+                    $newSubtotal = (int) $lockedOrder->subtotal_ht + $lineTotal;
+                    $discount = (int) ($lockedOrder->discount_amount ?? 0);
+                    $netHt = max(0, $newSubtotal - $discount);
+                    $vatRate = (float) ($lockedOrder->tenant?->vat_rate ?? 0);
+                    $vat = (int) round(($netHt * $vatRate) / 100);
+                    $lockedOrder->update([
+                        'subtotal_ht' => $newSubtotal,
+                        'vat_amount' => $vat,
+                        'total_ttc' => $netHt + $vat,
+                    ]);
+                }
+            }
+            if ($requestedBy) {
+                $noteParts[] = "Demandé par : {$requestedBy->full_name}";
+            }
+
             StockMovement::create([
                 'tenant_id' => $locked->tenant_id,
                 'agency_id' => $locked->agency_id,
@@ -84,7 +108,7 @@ class StockService
                 'quantity' => -$qty,
                 'unit_cost' => $locked->purchase_price,
                 'reference' => $order->order_number,
-                'notes' => $requestedBy ? "Demandé par : {$requestedBy->full_name}" : null,
+                'notes' => ! empty($noteParts) ? implode(' · ', $noteParts) : null,
             ]);
         });
     }

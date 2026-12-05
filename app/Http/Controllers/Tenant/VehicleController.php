@@ -151,7 +151,7 @@ class VehicleController extends Controller
         $validated = $request->validate([
             'customer_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
             'license_plate' => ['required', 'string', 'max:30', \Illuminate\Validation\Rule::unique('vehicles', 'license_plate')->where('tenant_id', $tenantId)->ignore($vehicle->id)],
-            'brand' => ['required', 'string', 'max:80'],
+            'brand' => ['nullable', 'string', 'max:80'],
             'model' => ['required', 'string', 'max:80'],
             'year' => ['nullable', 'integer', 'min:1950', 'max:2100'],
             'vin' => ['nullable', 'string', 'max:60'],

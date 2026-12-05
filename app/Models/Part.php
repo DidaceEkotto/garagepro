@@ -24,6 +24,7 @@ class Part extends Model
         'quantity_reserved',
         'min_threshold',
         'purchase_price',
+        'margin_coefficient',
         'selling_price',
     ];
 
@@ -34,6 +35,7 @@ class Part extends Model
             'quantity_reserved' => 'integer',
             'min_threshold' => 'integer',
             'purchase_price' => 'integer',
+            'margin_coefficient' => 'float',
             'selling_price' => 'integer',
         ];
     }

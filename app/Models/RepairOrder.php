@@ -40,6 +40,7 @@ class RepairOrder extends Model
         'tracking_token',
         'status',
         'priority',
+        'customer_complaint',
         'diagnostic_started_at',
         'diagnostic_ended_at',
         'diagnostic_checklist',
@@ -122,5 +123,10 @@ class RepairOrder extends Model
     public function invoices(): HasMany
     {
         return $this->hasMany(Invoice::class);
+    }
+
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
     }
 }

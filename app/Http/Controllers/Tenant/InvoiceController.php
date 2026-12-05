@@ -52,7 +52,11 @@ class InvoiceController extends Controller
             'invoices' => $invoices,
             'overdueCount' => $overdueCount,
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'repairOrders' => RepairOrder::with(['customer', 'vehicle'])->whereNotIn('status', [RepairOrder::STATUS_DELIVERED])->orderByDesc('id')->get(),
+            'repairOrders' => RepairOrder::with([
+                'customer',
+                'vehicle',
+                'stockMovements' => fn ($q) => $q->where('type', 'sortie_or')->with('part:id,name,category,selling_price'),
+            ])->whereNotIn('status', [RepairOrder::STATUS_DELIVERED])->orderByDesc('id')->get(),
         ]);
     }
 

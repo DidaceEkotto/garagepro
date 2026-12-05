@@ -30,7 +30,7 @@ class StoreVehicleRequest extends FormRequest
                 'max:30',
                 Rule::unique('vehicles', 'license_plate')->where('tenant_id', $tenantId),
             ],
-            'brand' => ['required', 'string', 'max:80'],
+            'brand' => ['nullable', 'string', 'max:80'],
             'model' => ['required', 'string', 'max:80'],
             'year' => ['nullable', 'integer', 'min:1950', 'max:2100'],
             'vin' => ['nullable', 'string', 'max:50'],
