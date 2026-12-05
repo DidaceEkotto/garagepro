@@ -82,6 +82,14 @@ const passwordMismatch = computed(() =>
     Boolean(form.password_confirmation) && form.password !== form.password_confirmation
 );
 
+const formErrorList = computed(() => Object.values(form.errors || {}).filter(Boolean));
+const editFormErrorList = computed(() => Object.values(editForm.errors || {}).filter(Boolean));
+
+function scrollModalToTop(modalId) {
+    const body = document.querySelector(`#${modalId} .modal-body`);
+    if (body) body.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 function createProfessional() {
     if (form.password !== form.password_confirmation) {
         form.setError('password_confirmation', 'Les mots de passe ne correspondent pas.');
@@ -90,6 +98,7 @@ function createProfessional() {
     form.clearErrors('password_confirmation');
     form.post('/professionnels', {
         forceFormData: true,
+        preserveScroll: true,
         onSuccess: () => {
             form.reset('name', 'email', 'phone', 'birth_date', 'birth_place', 'photo', 'password', 'password_confirmation');
             form.allowed_menus = defaultMenusFor(form.role);
@@ -98,6 +107,7 @@ function createProfessional() {
                 window.bootstrap.Modal.getInstance(modalEl)?.hide();
             }
         },
+        onError: () => scrollModalToTop('modalAddProfessional'),
     });
 }
 
@@ -280,6 +290,15 @@ function resetPassword(p) {
         <!-- Static Modal : Ajouter un professionnel -->
         <StaticModal id="modalAddProfessional" title="Nouveau professionnel (Compte + Fiche RH)" size="modal-lg">
             <form @submit.prevent="createProfessional">
+                <div v-if="formErrorList.length" class="alert alert-danger small py-2 mb-3">
+                    <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Veuillez corriger les erreurs suivantes :</div>
+                    <ul class="mb-0 ps-3">
+                        <li v-for="(err, idx) in formErrorList" :key="`add-err-${idx}`">{{ err }}</li>
+                    </ul>
+                </div>
+                <div v-if="!agencies || agencies.length === 0" class="alert alert-warning small py-2 mb-3">
+                    Aucune agence active trouvée. Veuillez d'abord activer une agence dans le menu <strong>Agences</strong>.
+                </div>
                 <div class="row g-3 mb-3">
                     <div class="col-md-6">
                         <label class="form-label small">Nom complet</label>
@@ -440,8 +459,9 @@ function resetPassword(p) {
 
                 <div class="d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
-                    <button type="submit" class="btn btn-primary px-4" :disabled="form.processing">
-                        Enregistrer le professionnel
+                    <button type="submit" class="btn btn-primary px-4" :disabled="form.processing || !agencies || agencies.length === 0">
+                        <span v-if="form.processing" class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                        {{ form.processing ? 'Enregistrement...' : 'Enregistrer le professionnel' }}
                     </button>
                 </div>
             </form>
@@ -450,6 +470,12 @@ function resetPassword(p) {
         <!-- Static Modal : Modifier un professionnel -->
         <StaticModal id="modalEditProfessional" title="Modifier le professionnel" size="modal-lg">
             <form @submit.prevent="updateProfessional">
+                <div v-if="editFormErrorList.length" class="alert alert-danger small py-2 mb-3">
+                    <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Veuillez corriger les erreurs suivantes :</div>
+                    <ul class="mb-0 ps-3">
+                        <li v-for="(err, idx) in editFormErrorList" :key="`edit-err-${idx}`">{{ err }}</li>
+                    </ul>
+                </div>
                 <div class="row g-3 mb-3">
                     <div class="col-md-6">
                         <label class="form-label small">Nom complet</label>

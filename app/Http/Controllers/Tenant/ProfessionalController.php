@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\SecureUploadService;
 use App\Services\TenantContext;
 use App\Services\TenantMenuCatalog;
+use App\Services\TenantRoleService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,9 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class ProfessionalController extends Controller
 {
@@ -130,6 +134,7 @@ class ProfessionalController extends Controller
                 'allowed_menus' => $allowedMenus,
             ]);
 
+            $this->ensureTenantRoleAndPermissions($tenantId, $validated['role'], $allowedMenus ?? []);
             setPermissionsTeamId($tenantId);
             $user->assignRole($validated['role']);
             if ($allowedMenus !== null) {
@@ -234,6 +239,7 @@ class ProfessionalController extends Controller
             }
             $professional->update($updatePayload);
 
+            $this->ensureTenantRoleAndPermissions($tenantId, $validated['role'], $hasCustomMenus ? ($allowedMenus ?? []) : []);
             setPermissionsTeamId($tenantId);
             $professional->syncRoles([$validated['role']]);
             if ($hasCustomMenus) {
@@ -325,5 +331,26 @@ class ProfessionalController extends Controller
         );
 
         return back()->with('success', "Mot de passe temporaire généré pour « {$professional->name} » : {$tempPassword} (changement obligatoire dès sa prochaine connexion).");
+    }
+
+    /**
+     * Garantit que le rôle et toutes les permissions (y compris ajoutées après l'inscription du garage) existent en base.
+     *
+     * @param  array<int, string>  $allowedMenus
+     */
+    private function ensureTenantRoleAndPermissions(int $tenantId, string $roleName, array $allowedMenus): void
+    {
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        app(TenantRoleService::class)->ensurePermissionsExist();
+
+        foreach (TenantMenuCatalog::permissionsForMenus($allowedMenus) as $perm) {
+            Permission::findOrCreate($perm, 'web');
+        }
+
+        Role::firstOrCreate([
+            'name' => $roleName,
+            'guard_name' => 'web',
+            'tenant_id' => $tenantId,
+        ]);
     }
 }
