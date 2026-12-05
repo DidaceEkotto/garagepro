@@ -45,6 +45,7 @@ const form = useForm({
     late_penalty_per_hour: props.space?.late_penalty_per_hour ?? 1000,
     payroll_day_of_month: props.space?.payroll_day_of_month ?? 28,
     show_insurance_module: props.space?.show_insurance_module ?? true,
+    require_reception_before_or: props.space?.require_reception_before_or ?? false,
     logo: null,
 });
 
@@ -278,6 +279,12 @@ function saveSettings() {
                                     <input id="insuranceModuleSwitch" v-model="form.show_insurance_module" type="checkbox" class="form-check-input" />
                                     <label class="form-check-label small fw-semibold" for="insuranceModuleSwitch">
                                         Afficher le module « Assurances &amp; Sinistres » dans le menu gauche
+                                    </label>
+                                </div>
+                                <div class="form-check form-switch mt-2">
+                                    <input id="requireReceptionSwitch" v-model="form.require_reception_before_or" type="checkbox" class="form-check-input" />
+                                    <label class="form-check-label small fw-semibold" for="requireReceptionSwitch">
+                                        Exiger une réception véhicule avant d'ouvrir un Ordre de Réparation
                                     </label>
                                 </div>
                             </div>

@@ -2,7 +2,7 @@
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { usePersistentTab } from '@/composables/usePersistentTab';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps({
@@ -10,11 +10,13 @@ const props = defineProps({
     agencies: Array,
     customers: Array,
     vehicles: Array,
+    receptions: { type: Array, default: () => [] },
+    requireReceptionBeforeOr: { type: Boolean, default: false },
     mechanics: Array,
 });
 
 const selectedOrderId = ref(null);
-const activeTab = usePersistentTab('tab', 'diagnostic', ['diagnostic', 'task']);
+const activeTab = usePersistentTab('tab', 'parts_labor', ['parts_labor', 'diagnostic', 'task']);
 
 const selectedOrder = computed(() =>
     (props.repairOrders?.data ?? []).find((o) => o.id === selectedOrderId.value) ?? null
@@ -37,6 +39,7 @@ function whatsappShareUrl(order) {
 
 const createForm = useForm({
     agency_id: props.agencies?.[0]?.id ?? '',
+    reception_id: '',
     customer_id: '',
     vehicle_id: '',
     assigned_mechanic_id: '',
@@ -48,6 +51,19 @@ const createForm = useForm({
     vehicle_mileage: '',
     vehicle_first_registration_date: '',
 });
+
+watch(
+    () => createForm.reception_id,
+    (recId) => {
+        const r = (props.receptions ?? []).find((item) => Number(item.id) === Number(recId));
+        if (r) {
+            createForm.agency_id = r.agency_id ?? createForm.agency_id;
+            createForm.customer_id = r.customer_id ?? '';
+            createForm.vehicle_id = r.vehicle_id ?? '';
+            syncVehicleSelect2();
+        }
+    }
+);
 
 const selectedAgencyCode = computed(() => {
     const ag = (props.agencies ?? []).find((a) => Number(a.id) === Number(createForm.agency_id));
@@ -118,6 +134,7 @@ watch(
 function createOrder() {
     createForm.transform((data) => ({
         agency_id: data.agency_id,
+        reception_id: data.reception_id || null,
         customer_id: data.customer_id,
         vehicle_id: data.vehicle_id || null,
         assigned_mechanic_id: data.assigned_mechanic_id || null,
@@ -131,6 +148,7 @@ function createOrder() {
     })).post('/ordres-reparation', {
         onSuccess: () => {
             createForm.reset(
+                'reception_id',
                 'customer_id',
                 'vehicle_id',
                 'assigned_mechanic_id',
@@ -144,6 +162,27 @@ function createOrder() {
             syncVehicleSelect2();
             window.bootstrap?.Modal.getInstance(document.getElementById('modalAddOrder'))?.hide();
         },
+    });
+}
+
+const laborForm = useForm({
+    description: '',
+    quantity: 1,
+    unit_price: 0,
+});
+
+function submitLaborLine() {
+    if (!selectedOrderId.value) return;
+    laborForm.post(`/ordres-reparation/${selectedOrderId.value}/main-doeuvre`, {
+        preserveScroll: true,
+        onSuccess: () => laborForm.reset('description', 'quantity', 'unit_price'),
+    });
+}
+
+function removeLaborLine(index) {
+    if (!selectedOrderId.value) return;
+    router.delete(`/ordres-reparation/${selectedOrderId.value}/main-doeuvre/${index}`, {
+        preserveScroll: true,
     });
 }
 
@@ -244,7 +283,7 @@ function submitTask() {
                                             @click="toggleOrderPanel(o.id)"
                                         >
                                             <i class="bi me-1" :class="selectedOrderId === o.id ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-                                            {{ selectedOrderId === o.id ? 'Fermer Diagnostic / Tâches' : 'Diagnostic / Tâches' }}
+                                            {{ selectedOrderId === o.id ? 'Fermer Pièces & M.O.' : 'Pièces & Main-d\'œuvre' }}
                                         </button>
                                     </div>
                                 </td>
@@ -256,10 +295,11 @@ function submitTask() {
         </div>
 
         <div v-if="selectedOrder" class="card border-0 shadow-sm border-start border-4 border-primary">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
-                <span class="fw-bold">{{ selectedOrder.order_number }} — Atelier &amp; Planification</span>
+            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                <span class="fw-bold">{{ selectedOrder.order_number }} — Pièces facturées &amp; Main-d'œuvre</span>
                 <div class="d-flex align-items-center gap-2">
                     <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn" :class="activeTab === 'parts_labor' ? 'btn-primary' : 'btn-outline-primary'" @click="activeTab = 'parts_labor'">Pièces &amp; Main-d'œuvre</button>
                         <button type="button" class="btn" :class="activeTab === 'diagnostic' ? 'btn-primary' : 'btn-outline-primary'" @click="activeTab = 'diagnostic'">Diagnostic</button>
                         <button type="button" class="btn" :class="activeTab === 'task' ? 'btn-primary' : 'btn-outline-primary'" @click="activeTab = 'task'">Ajouter tâche</button>
                     </div>
@@ -269,7 +309,93 @@ function submitTask() {
                 </div>
             </div>
             <div class="card-body p-4">
-                <div v-if="activeTab === 'diagnostic'">
+                <div v-if="activeTab === 'parts_labor'">
+                    <div class="mb-4">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h3 class="h6 fw-bold mb-0"><i class="bi bi-box-seam text-primary me-1"></i>Pièces facturées sur cet OR</h3>
+                            <Link href="/stock" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-plus-circle me-1"></i>Facturer une pièce depuis le stock
+                            </Link>
+                        </div>
+                        <div v-if="selectedOrder.stock_movements?.length" class="table-responsive border rounded">
+                            <table class="table table-sm mb-0 align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Pièce / Lubrifiant</th>
+                                        <th class="text-center">Qté</th>
+                                        <th class="text-end">Prix unitaire</th>
+                                        <th class="text-end">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="mv in selectedOrder.stock_movements" :key="`mv-${mv.id}`">
+                                        <td>
+                                            <span class="fw-semibold">{{ mv.part?.name ?? 'Pièce' }}</span>
+                                            <span v-if="mv.part?.sku" class="text-muted small ms-1">({{ mv.part.sku }})</span>
+                                        </td>
+                                        <td class="text-center">{{ Math.abs(mv.quantity) }}</td>
+                                        <td class="text-end">{{ new Intl.NumberFormat('fr-FR').format(mv.part?.selling_price ?? 0) }} FCFA</td>
+                                        <td class="text-end fw-semibold">
+                                            {{ new Intl.NumberFormat('fr-FR').format(Math.abs(mv.quantity) * (mv.part?.selling_price ?? 0)) }} FCFA
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div v-else class="text-muted small border rounded p-2 bg-light">
+                            Aucune pièce facturée sur cet OR pour le moment. Utilisez le module <strong>Stock &amp; Pièces</strong> avec le numéro <strong>{{ selectedOrder.order_number }}</strong>.
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="h6 fw-bold mb-2"><i class="bi bi-tools text-primary me-1"></i>Main-d'œuvre (saisie manuelle)</h3>
+                        <div v-if="selectedOrder.labor_lines?.length" class="table-responsive border rounded mb-3">
+                            <table class="table table-sm mb-0 align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Désignation</th>
+                                        <th class="text-center">Qté / Heures</th>
+                                        <th class="text-end">Tarif unitaire</th>
+                                        <th class="text-end">Total</th>
+                                        <th class="text-end">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="(line, lIdx) in selectedOrder.labor_lines" :key="`lab-${lIdx}`">
+                                        <td class="fw-semibold">{{ line.description }}</td>
+                                        <td class="text-center">{{ line.quantity }}</td>
+                                        <td class="text-end">{{ new Intl.NumberFormat('fr-FR').format(line.unit_price) }} FCFA</td>
+                                        <td class="text-end fw-semibold">{{ new Intl.NumberFormat('fr-FR').format(line.quantity * line.unit_price) }} FCFA</td>
+                                        <td class="text-end">
+                                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" @click="removeLaborLine(lIdx)">&times;</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <form class="row g-2 align-items-end border rounded p-3 bg-light" @submit.prevent="submitLaborLine">
+                            <div class="col-md-5">
+                                <label class="form-label small mb-1">Désignation main-d'œuvre <span class="text-danger">*</span></label>
+                                <input v-model="laborForm.description" type="text" class="form-control form-control-sm" placeholder="Ex: Remplacement alternateur / Vidange" required />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small mb-1">Qté / H</label>
+                                <input v-model.number="laborForm.quantity" type="number" min="1" class="form-control form-control-sm" required />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small mb-1">Montant unitaire (FCFA)</label>
+                                <input v-model.number="laborForm.unit_price" type="number" min="0" class="form-control form-control-sm" required />
+                            </div>
+                            <div class="col-md-2">
+                                <button type="submit" class="btn btn-primary btn-sm w-100" :disabled="laborForm.processing">
+                                    + Ajouter
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <div v-else-if="activeTab === 'diagnostic'">
                     <div v-if="selectedOrder.diagnostic_notes || (selectedOrder.fault_codes && selectedOrder.fault_codes.length)" class="alert alert-light border small mb-3">
                         <div v-if="selectedOrder.fault_codes?.length"><strong>Codes défauts :</strong> {{ selectedOrder.fault_codes.join(', ') }}</div>
                         <div v-if="selectedOrder.diagnostic_notes"><strong>Notes :</strong> {{ selectedOrder.diagnostic_notes }}</div>
@@ -329,6 +455,27 @@ function submitTask() {
 
         <StaticModal id="modalAddOrder" title="Nouvel Ordre de Réparation" size="modal-lg">
             <form @submit.prevent="createOrder">
+                <div v-if="requireReceptionBeforeOr" class="alert alert-info small py-2 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="bi bi-clipboard-check me-1"></i>La réception préalable du véhicule est exigée avant d'ouvrir un OR.</span>
+                    <Link href="/receptions" class="btn btn-outline-primary btn-sm">Aller aux Réceptions</Link>
+                </div>
+                <div v-if="receptions.length" class="mb-3">
+                    <label class="form-label small">
+                        Fiche de réception <span v-if="requireReceptionBeforeOr" class="text-danger">*</span><span v-else class="text-muted">(optionnel)</span>
+                    </label>
+                    <select
+                        v-model="createForm.reception_id"
+                        class="form-select"
+                        :class="{ 'is-invalid': createForm.errors.reception_id }"
+                        :required="requireReceptionBeforeOr"
+                    >
+                        <option value="">-- Sélectionner une réception --</option>
+                        <option v-for="r in receptions" :key="`rec-${r.id}`" :value="r.id">
+                            #{{ r.id }} — {{ r.customer?.name }} ({{ r.vehicle?.license_plate ?? 'Sans plaque' }} · {{ r.visit_reason }})
+                        </option>
+                    </select>
+                    <div v-if="createForm.errors.reception_id" class="invalid-feedback">{{ createForm.errors.reception_id }}</div>
+                </div>
                 <div class="row g-2 mb-3">
                     <div class="col-md-4">
                         <label class="form-label small">Agence <span v-if="selectedAgencyCode" class="badge bg-primary-subtle text-primary ms-1">OR-{{ selectedAgencyCode }}-{{ new Date().getFullYear() }}-...</span></label>

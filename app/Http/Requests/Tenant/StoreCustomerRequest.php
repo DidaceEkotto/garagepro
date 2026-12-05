@@ -17,6 +17,7 @@ class StoreCustomerRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'min:2', 'max:150'],
+            'billing_code' => ['nullable', 'string', 'max:40'],
             'first_name' => ['nullable', 'string', 'max:100'],
             'gender' => ['nullable', Rule::in(['homme', 'femme', 'autre'])],
             'id_number' => ['nullable', 'string', 'max:100'],

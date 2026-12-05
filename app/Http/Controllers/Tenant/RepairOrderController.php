@@ -11,6 +11,7 @@ use App\Models\RepairOrder;
 use App\Models\RepairTask;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Models\VehicleReception;
 use App\Services\NumberSequenceService;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
@@ -22,12 +23,19 @@ use Inertia\Response;
 
 class RepairOrderController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, TenantContext $tenantContext): Response
     {
         $this->authorize('viewAny', RepairOrder::class);
 
         $user = $request->user('web');
-        $query = RepairOrder::with(['customer', 'vehicle', 'mechanic', 'tasks']);
+        $query = RepairOrder::with([
+            'customer',
+            'vehicle',
+            'mechanic',
+            'tasks',
+            'reception:id,customer_id,vehicle_id,visit_reason,mileage_in,created_at',
+            'stockMovements' => fn ($q) => $q->where('type', 'sortie_or')->with('part:id,sku,name,category,selling_price'),
+        ]);
 
         if (! $user->can('repair_orders.view') && $user->can('repair_orders.view_own')) {
             $query->where('assigned_mechanic_id', $user->id);
@@ -36,11 +44,18 @@ class RepairOrderController extends Controller
         $orders = $query->latest()->paginate(20);
         $orders->getCollection()->each->ensureTrackingToken();
 
+        $tenantSettings = $tenantContext->getTenant()?->settings ?? [];
+
         return Inertia::render('Tenant/RepairOrders/Index', [
             'repairOrders' => $orders,
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
             'customers' => Customer::orderBy('name')->get(['id', 'name']),
             'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model', 'vin', 'mileage', 'first_registration_date']),
+            'receptions' => VehicleReception::with(['customer:id,name', 'vehicle:id,license_plate,brand,vin,mileage,first_registration_date'])
+                ->latest('id')
+                ->take(50)
+                ->get(['id', 'agency_id', 'customer_id', 'vehicle_id', 'visit_reason', 'mileage_in', 'created_at']),
+            'requireReceptionBeforeOr' => (bool) ($tenantSettings['require_reception_before_or'] ?? false),
             'mechanics' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
     }
@@ -52,6 +67,13 @@ class RepairOrderController extends Controller
     ): RedirectResponse {
         $data = $request->validated();
         $tenantId = $tenantContext->id();
+        $tenantSettings = $tenantContext->getTenant()?->settings ?? [];
+
+        if (! empty($tenantSettings['require_reception_before_or']) && empty($data['reception_id'])) {
+            return back()->withErrors([
+                'reception_id' => 'Vous devez d\'abord réceptionner le véhicule dans Réceptions avant d\'ouvrir un Ordre de Réparation.',
+            ]);
+        }
 
         $order = DB::transaction(function () use ($data, $tenantId, $sequences) {
             $diagnosticAction = $data['diagnostic_action'] ?? null;
@@ -188,5 +210,118 @@ class RepairOrderController extends Controller
         ]);
 
         return back()->with('success', 'Tâche planifiée sur l\'ordre de réparation.');
+    }
+
+    public function addLaborLine(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        $validated = $request->validate([
+            'description' => ['required', 'string', 'max:255'],
+            'quantity' => ['required', 'integer', 'min:1'],
+            'unit_price' => ['required', 'integer', 'min:0'],
+        ]);
+
+        DB::transaction(function () use ($repairOrder, $validated, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            $lines = is_array($locked->labor_lines) ? $locked->labor_lines : [];
+            $lines[] = [
+                'description' => trim($validated['description']),
+                'quantity' => (int) $validated['quantity'],
+                'unit_price' => (int) $validated['unit_price'],
+                'total_price' => (int) $validated['quantity'] * (int) $validated['unit_price'],
+            ];
+
+            $this->recalculateOrderTotals($locked, $lines, $tenantContext);
+        });
+
+        return back()->with('success', 'Ligne de main-d\'œuvre ajoutée à l\'OR.');
+    }
+
+    public function removeLaborLine(RepairOrder $repairOrder, int $index, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        DB::transaction(function () use ($repairOrder, $index, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            $lines = is_array($locked->labor_lines) ? array_values($locked->labor_lines) : [];
+            if (array_key_exists($index, $lines)) {
+                array_splice($lines, $index, 1);
+            }
+
+            $this->recalculateOrderTotals($locked, $lines, $tenantContext);
+        });
+
+        return back()->with('success', 'Ligne de main-d\'œuvre retirée.');
+    }
+
+    public function storeFromReception(
+        Request $request,
+        VehicleReception $reception,
+        TenantContext $tenantContext,
+        NumberSequenceService $sequences
+    ): RedirectResponse {
+        $this->authorize('create', RepairOrder::class);
+        $tenantId = $tenantContext->id();
+
+        if ((int) $reception->tenant_id !== (int) $tenantId) {
+            abort(403);
+        }
+
+        $existing = RepairOrder::where('tenant_id', $tenantId)
+            ->where('reception_id', $reception->id)
+            ->first();
+
+        if ($existing) {
+            return redirect()->route('tenant.repair_orders.index')
+                ->with('success', "L'OR {$existing->order_number} est déjà généré pour cette réception.");
+        }
+
+        $agency = Agency::find($reception->agency_id);
+        $order = RepairOrder::create([
+            'tenant_id' => $tenantId,
+            'agency_id' => $reception->agency_id,
+            'customer_id' => $reception->customer_id,
+            'vehicle_id' => $reception->vehicle_id,
+            'reception_id' => $reception->id,
+            'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agency?->code),
+            'status' => RepairOrder::STATUS_PENDING,
+            'priority' => 'normale',
+            'customer_complaint' => $reception->notes,
+        ]);
+
+        AuditLog::record('repair_order.created_from_reception', subject: $order, actor: $request->user('web'), tenantId: $tenantId, request: $request);
+
+        return redirect()->route('tenant.repair_orders.index')
+            ->with('success', "Ordre de réparation {$order->order_number} généré depuis la réception.");
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $laborLines
+     */
+    private function recalculateOrderTotals(RepairOrder $order, array $laborLines, TenantContext $tenantContext): void
+    {
+        $partsTotal = (int) $order->stockMovements()
+            ->where('type', 'sortie_or')
+            ->with('part:id,selling_price')
+            ->get()
+            ->sum(fn ($mv) => abs((int) $mv->quantity) * (int) ($mv->part?->selling_price ?? 0));
+
+        $laborTotal = (int) collect($laborLines)->sum(
+            fn ($line) => (int) ($line['quantity'] ?? 1) * (int) ($line['unit_price'] ?? 0)
+        );
+
+        $subtotal = $partsTotal + $laborTotal;
+        $discount = (int) ($order->discount_amount ?? 0);
+        $netHt = max(0, $subtotal - $discount);
+        $vatRate = (float) ($tenantContext->getTenant()?->vat_rate ?? 0);
+        $vat = (int) round(($netHt * $vatRate) / 100);
+
+        $order->update([
+            'labor_lines' => $laborLines,
+            'subtotal_ht' => $subtotal,
+            'vat_amount' => $vat,
+            'total_ttc' => $netHt + $vat,
+        ]);
     }
 }

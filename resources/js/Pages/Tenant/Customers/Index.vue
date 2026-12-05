@@ -33,6 +33,7 @@ const form = useForm({
     phone: '',
     email: '',
     type: 'particulier',
+    billing_code: '',
     city: '',
     address: '',
     company_name: '',
@@ -174,6 +175,7 @@ const editingCustomer = ref(null);
 const editForm = useForm({
     _method: 'PUT',
     name: '',
+    billing_code: '',
     first_name: '',
     gender: 'homme',
     id_number: '',
@@ -181,6 +183,7 @@ const editForm = useForm({
     phone: '',
     email: '',
     type: 'particulier',
+    billing_code: '',
     city: '',
     address: '',
     company_name: '',
@@ -196,6 +199,7 @@ async function openEditCustomer(c) {
     editingCustomer.value = c;
     editForm.clearErrors();
     editForm.name = c.name ?? '';
+    editForm.billing_code = c.billing_code ?? '';
     editForm.first_name = c.first_name ?? '';
     editForm.gender = c.gender ?? 'homme';
     editForm.id_number = c.id_number ?? '';
@@ -329,7 +333,10 @@ async function updateCustomer() {
                                         @click="openLightbox([`/storage/${c.photo_path}`], 0, c.name)"
                                     />
                                     <div>
-                                        <div>{{ c.name }} <span v-if="c.first_name" class="fw-normal">{{ c.first_name }}</span></div>
+                                        <div>
+                                            {{ c.name }} <span v-if="c.first_name" class="fw-normal">{{ c.first_name }}</span>
+                                            <span v-if="c.billing_code" class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1">{{ c.billing_code }}</span>
+                                        </div>
                                         <div v-if="c.id_number" class="text-muted fw-normal" style="font-size: 0.75rem;">CNI : {{ c.id_number }}</div>
                                     </div>
                                 </div>
@@ -384,14 +391,18 @@ async function updateCustomer() {
                     </button>
                 </div>
                 <div class="row g-2 mb-3">
-                    <div class="col-md-6">
+                    <div class="col-md-5">
                         <label class="form-label small">Nom <span class="text-danger">*</span></label>
                         <input v-model="form.name" type="text" class="form-control" :class="{ 'is-invalid': form.errors.name }" required />
                         <div v-if="form.errors.name" class="invalid-feedback">{{ form.errors.name }}</div>
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="form-label small">Prénom (facultatif)</label>
                         <input v-model="form.first_name" type="text" class="form-control" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small">Code facturation (comptable)</label>
+                        <input v-model="form.billing_code" type="text" class="form-control text-uppercase" placeholder="Ex: 411-MAX01" />
                     </div>
                 </div>
 
@@ -498,6 +509,10 @@ async function updateCustomer() {
                     <div class="col-md-4">
                         <label class="form-label small">Prénom (facultatif)</label>
                         <input v-model="editForm.first_name" type="text" class="form-control" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small">Code facturation (comptable)</label>
+                        <input v-model="editForm.billing_code" type="text" class="form-control text-uppercase" placeholder="Ex: 411-MAX01" />
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small">Sexe</label>

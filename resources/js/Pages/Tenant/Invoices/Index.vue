@@ -9,6 +9,7 @@ const props = defineProps({
     invoices: Object,
     overdueCount: { type: Number, default: 0 },
     agencies: Array,
+    customers: { type: Array, default: () => [] },
     repairOrders: Array,
 });
 
@@ -66,6 +67,8 @@ function overdueDays(inv) {
 const invoiceForm = useForm({
     repair_order_id: props.repairOrders?.[0]?.id ?? '',
     type: 'facture',
+    billing_code: '',
+    payer_customer_id: '',
     deposit_deducted: 0,
     discount_amount: 0,
     items: [
@@ -73,18 +76,34 @@ const invoiceForm = useForm({
     ],
 });
 
+const matchedPayerByCode = computed(() => {
+    const code = String(invoiceForm.billing_code || '').trim().toUpperCase();
+    if (!code) return null;
+    return (props.customers ?? []).find((c) => String(c.billing_code || '').trim().toUpperCase() === code) ?? null;
+});
+
 watch(
     () => invoiceForm.repair_order_id,
     (roId) => {
         const ro = (props.repairOrders ?? []).find((r) => Number(r.id) === Number(roId));
         const movements = ro?.stock_movements ?? [];
-        if (movements.length > 0) {
-            invoiceForm.items = movements.map((mv) => ({
+        const laborLines = Array.isArray(ro?.labor_lines) ? ro.labor_lines : [];
+        const combined = [
+            ...movements.map((mv) => ({
                 type: mv.part?.category === 'consommable' || mv.part?.category === 'lubrifiant' ? 'consommable' : 'piece',
                 description: mv.part?.name ?? 'Pièce atelier',
                 quantity: Math.max(1, Math.abs(Number(mv.quantity || 1))),
                 unit_price: Number(mv.part?.selling_price ?? 0),
-            }));
+            })),
+            ...laborLines.map((l) => ({
+                type: 'main_oeuvre',
+                description: l.description || 'Main-d\'œuvre',
+                quantity: Math.max(1, Number(l.quantity || 1)),
+                unit_price: Number(l.unit_price || 0),
+            })),
+        ];
+        if (combined.length > 0) {
+            invoiceForm.items = combined;
         }
     },
     { immediate: true }
@@ -292,16 +311,49 @@ function submitClosure() {
                         <option v-for="ro in repairOrders" :key="ro.id" :value="ro.id">{{ ro.order_number }} — {{ ro.customer?.name }}</option>
                     </select>
                 </div>
-                <div class="mb-3">
+                <div class="mb-3 p-2 rounded border bg-light">
+                    <label class="form-label small fw-semibold mb-1">Code de facturation / Client payeur (optionnel — si payeur différent)</label>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <input
+                                v-model="invoiceForm.billing_code"
+                                type="text"
+                                class="form-control form-control-sm text-uppercase"
+                                :class="{ 'is-invalid': invoiceForm.errors.billing_code }"
+                                placeholder="Ex: 411-MAX01"
+                            />
+                            <div v-if="invoiceForm.errors.billing_code" class="invalid-feedback">{{ invoiceForm.errors.billing_code }}</div>
+                        </div>
+                        <div class="col-6">
+                            <select v-model="invoiceForm.payer_customer_id" class="form-select form-select-sm">
+                                <option value="">-- Ou choisir le payeur --</option>
+                                <option v-for="c in customers" :key="`pay-${c.id}`" :value="c.id">
+                                    {{ c.name }}{{ c.billing_code ? ` (${c.billing_code})` : '' }}
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+                    <div v-if="matchedPayerByCode" class="small text-success mt-1 fw-semibold">
+                        <i class="bi bi-check-circle me-1"></i>Facture émise au nom de : {{ matchedPayerByCode.name }}
+                    </div>
+                </div>
+                <div v-if="invoiceForm.items.length > 1" class="mb-3 small border rounded p-2 bg-white">
+                    <div class="fw-semibold mb-1">Lignes pré-remplies depuis l'OR ({{ invoiceForm.items.length }}) :</div>
+                    <div v-for="(it, idx) in invoiceForm.items" :key="`inv-it-${idx}`" class="d-flex justify-content-between border-bottom py-1">
+                        <span>{{ it.description }} × {{ it.quantity }}</span>
+                        <span class="fw-semibold">{{ new Intl.NumberFormat('fr-FR').format(it.quantity * it.unit_price) }} FCFA</span>
+                    </div>
+                </div>
+                <div v-else class="mb-3">
                     <label class="form-label small">Désignation</label>
                     <input v-model="invoiceForm.items[0].description" type="text" class="form-control" required />
                 </div>
                 <div class="row g-2 mb-4">
-                    <div class="col-6">
+                    <div v-if="invoiceForm.items.length === 1" class="col-6">
                         <label class="form-label small">Montant HT (FCFA)</label>
                         <input v-model.number="invoiceForm.items[0].unit_price" type="number" min="0" class="form-control" required />
                     </div>
-                    <div class="col-6">
+                    <div :class="invoiceForm.items.length === 1 ? 'col-6' : 'col-12'">
                         <label class="form-label small">Acompte déduit</label>
                         <input v-model.number="invoiceForm.deposit_deducted" type="number" min="0" class="form-control" />
                     </div>

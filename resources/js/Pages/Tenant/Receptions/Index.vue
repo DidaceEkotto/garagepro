@@ -112,6 +112,10 @@ function openReturnCourtesyModal(loan) {
     window.bootstrap?.Modal.getOrCreateInstance(document.getElementById('modalReturnCourtesy'))?.show();
 }
 
+function generateOrFromReception(id) {
+    router.post(`/receptions/${id}/generer-or`);
+}
+
 function submitReturnCourtesy() {
     if (!returningLoan.value) return;
     returnCourtesyForm.post(`/receptions/${returningLoan.value.id}/retour-courtoisie`, {
@@ -433,6 +437,9 @@ function returnCourtesy(id) {
                                     <span v-else class="text-muted small">{{ r.courtesy_vehicle?.license_plate ?? '-' }}</span>
                                 </td>
                                 <td class="text-end text-nowrap">
+                                    <button type="button" class="btn btn-primary btn-sm me-1" @click="generateOrFromReception(r.id)">
+                                        <i class="bi bi-wrench-adjustable me-1"></i>Générer l'OR
+                                    </button>
                                     <Link :href="`/receptions/${r.id}/modifier`" class="btn btn-outline-secondary btn-sm me-1">
                                         <i class="bi bi-pencil-square me-1"></i>Modifier
                                     </Link>

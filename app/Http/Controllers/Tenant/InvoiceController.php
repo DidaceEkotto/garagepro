@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\ClientReminderMail;
 use App\Models\Agency;
 use App\Models\AuditLog;
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\RepairOrder;
@@ -52,6 +53,7 @@ class InvoiceController extends Controller
             'invoices' => $invoices,
             'overdueCount' => $overdueCount,
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'customers' => Customer::orderBy('name')->get(['id', 'name', 'billing_code']),
             'repairOrders' => RepairOrder::with([
                 'customer',
                 'vehicle',
@@ -71,6 +73,8 @@ class InvoiceController extends Controller
 
         $validated = $request->validate([
             'type' => ['nullable', Rule::in([Invoice::TYPE_INVOICE, Invoice::TYPE_PROFORMA])],
+            'billing_code' => ['nullable', 'string', 'max:40'],
+            'payer_customer_id' => ['nullable', 'integer', Rule::exists('customers', 'id')->where('tenant_id', $tenantContext->id())],
             'deposit_deducted' => ['nullable', 'integer', 'min:0'],
             'discount_amount' => ['nullable', 'integer', 'min:0'],
             'is_deferred_monthly' => ['nullable', 'boolean'],
@@ -84,7 +88,28 @@ class InvoiceController extends Controller
         $tenant = $tenantContext->getTenant();
         $type = $validated['type'] ?? Invoice::TYPE_INVOICE;
 
-        $invoice = DB::transaction(function () use ($validated, $repairOrder, $tenant, $type, $sequences) {
+        // Résolution du client payeur via code de facturation ou sélection explicite
+        $billedCustomerId = $repairOrder->customer_id;
+        $appliedBillingCode = $repairOrder->customer?->billing_code;
+        if (! empty($validated['billing_code'])) {
+            $code = strtoupper(trim((string) $validated['billing_code']));
+            $payer = Customer::where('tenant_id', $tenant->id)
+                ->whereRaw('UPPER(billing_code) = ?', [$code])
+                ->first();
+            if (! $payer) {
+                return back()->withErrors([
+                    'billing_code' => "Aucun client trouvé avec le code de facturation « {$code} ».",
+                ]);
+            }
+            $billedCustomerId = $payer->id;
+            $appliedBillingCode = $payer->billing_code;
+        } elseif (! empty($validated['payer_customer_id'])) {
+            $payer = Customer::where('tenant_id', $tenant->id)->findOrFail($validated['payer_customer_id']);
+            $billedCustomerId = $payer->id;
+            $appliedBillingCode = $payer->billing_code;
+        }
+
+        $invoice = DB::transaction(function () use ($validated, $repairOrder, $tenant, $type, $sequences, $billedCustomerId, $appliedBillingCode) {
             $subtotal = 0;
             foreach ($validated['items'] as $item) {
                 $subtotal += (int) $item['quantity'] * (int) $item['unit_price'];
@@ -98,7 +123,8 @@ class InvoiceController extends Controller
             $invoice = Invoice::create([
                 'tenant_id' => $tenant->id,
                 'agency_id' => $repairOrder->agency_id,
-                'customer_id' => $repairOrder->customer_id,
+                'customer_id' => $billedCustomerId,
+                'billing_code' => $appliedBillingCode,
                 'vehicle_id' => $repairOrder->vehicle_id,
                 'repair_order_id' => $repairOrder->id,
                 'invoice_number' => $sequences->nextInvoiceNumber($tenant->id, $type),

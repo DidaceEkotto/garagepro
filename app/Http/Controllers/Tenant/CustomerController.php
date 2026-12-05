@@ -69,6 +69,7 @@ class CustomerController extends Controller
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($q) use ($search): void {
                     $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('billing_code', 'like', "%{$search}%")
                         ->orWhere('first_name', 'like', "%{$search}%")
                         ->orWhere('id_number', 'like', "%{$search}%")
                         ->orWhere('phone', 'like', "%{$search}%")
@@ -93,6 +94,10 @@ class CustomerController extends Controller
     {
         $data = $request->validated();
         unset($data['photo']);
+        if (array_key_exists('billing_code', $data)) {
+            $bc = strtoupper(trim((string) ($data['billing_code'] ?? '')));
+            $data['billing_code'] = $bc !== '' ? $bc : null;
+        }
 
         $tenant = $tenantContext->getTenant();
         $dialCode = trim((string) ($data['phone_dial_code'] ?? ''));
@@ -136,6 +141,7 @@ class CustomerController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:150'],
+            'billing_code' => ['nullable', 'string', 'max:40'],
             'first_name' => ['nullable', 'string', 'max:100'],
             'gender' => ['nullable', Rule::in(['homme', 'femme', 'autre'])],
             'id_number' => ['nullable', 'string', 'min:3', 'max:100'],
@@ -157,6 +163,10 @@ class CustomerController extends Controller
         ]);
 
         unset($data['photo']);
+        if (array_key_exists('billing_code', $data)) {
+            $bc = strtoupper(trim((string) ($data['billing_code'] ?? '')));
+            $data['billing_code'] = $bc !== '' ? $bc : null;
+        }
 
         $tenant = $tenantContext->getTenant();
         $dialCode = trim((string) ($data['phone_dial_code'] ?? ''));

@@ -1606,4 +1606,104 @@ class RoleAndOwnerAccessTest extends TestCase
         $this->assertNull($orNoVeh->vehicle_id);
         $this->assertNull($orNoVeh->assigned_mechanic_id);
     }
+
+    public function test_or_labor_lines_billing_code_third_party_payer_and_reception_to_or(): void
+    {
+        [$tenant, $owner] = $this->createGarageTeam();
+        $agency = \App\Models\Agency::withoutTenantScope()->where('tenant_id', $tenant->id)->firstOrFail();
+        $base = 'http://garage-perm-pro.mboacar.com';
+
+        // 1. Client conducteur (Didace) + Société payeuse avec code de facturation (Max Service / 411-MAX01)
+        $didace = \App\Models\Customer::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Didace',
+            'phone' => '+237699111111',
+        ]);
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/clients", [
+                'name' => 'Max Service',
+                'billing_code' => '411-max01',
+                'phone' => '699222222',
+                'type' => 'entreprise',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $maxService = \App\Models\Customer::withoutTenantScope()->where('name', 'Max Service')->firstOrFail();
+        $this->assertSame('411-MAX01', $maxService->billing_code);
+
+        $vehicle = \App\Models\Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $didace->id,
+            'license_plate' => 'LT 555 MX',
+            'brand' => 'Toyota',
+            'model' => 'Hilux',
+            'vin' => 'JTDBR32E000555555',
+            'fuel_type' => 'diesel',
+            'transmission' => 'manuelle',
+            'mileage' => 60000,
+        ]);
+
+        // 2. Activer l'exigence de réception avant OR dans Paramètres Espace
+        $settings = $tenant->settings ?? [];
+        $settings['require_reception_before_or'] = true;
+        $tenant->update(['settings' => $settings]);
+
+        // Sans réception -> refusé
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/ordres-reparation", [
+                'agency_id' => $agency->id,
+                'customer_id' => $didace->id,
+                'vehicle_id' => $vehicle->id,
+            ])
+            ->assertSessionHasErrors('reception_id');
+
+        // 3. Créer une réception puis générer l'OR depuis la réception
+        $reception = \App\Models\VehicleReception::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $didace->id,
+            'vehicle_id' => $vehicle->id,
+            'received_by_user_id' => $owner->id,
+            'visit_reason' => 'panne',
+            'mileage_in' => 60000,
+            'fuel_level' => 50,
+            'received_at' => now(),
+            'notes' => 'Alternateur défaillant',
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/receptions/{$reception->id}/generer-or")
+            ->assertRedirect("{$base}/ordres-reparation")
+            ->assertSessionHas('success');
+
+        $order = \App\Models\RepairOrder::withoutTenantScope()->where('reception_id', $reception->id)->firstOrFail();
+
+        // 4. Ajouter et supprimer une ligne de main-d'œuvre manuelle sur l'OR
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/ordres-reparation/{$order->id}/main-doeuvre", [
+                'description' => 'Montage alternateur',
+                'quantity' => 1,
+                'unit_price' => 20000,
+            ])
+            ->assertSessionHas('success');
+
+        $this->assertSame(20000, $order->fresh()->subtotal_ht);
+        $this->assertCount(1, $order->fresh()->labor_lines);
+
+        // 5. Facturer l'OR de Didace en utilisant le code de facturation 411-MAX01 -> facture émise au nom de Max Service
+        $this->actingAs($owner, 'web')
+            ->post("{$base}/ordres-reparation/{$order->id}/facturer", [
+                'billing_code' => '411-MAX01',
+                'items' => [
+                    ['type' => 'main_oeuvre', 'description' => 'Montage alternateur', 'quantity' => 1, 'unit_price' => 20000],
+                ],
+            ])
+            ->assertSessionHas('success');
+
+        $invoice = \App\Models\Invoice::withoutTenantScope()->where('repair_order_id', $order->id)->firstOrFail();
+        $this->assertSame($maxService->id, $invoice->customer_id);
+        $this->assertSame('411-MAX01', $invoice->billing_code);
+        $this->assertSame($vehicle->id, $invoice->vehicle_id);
+    }
 }

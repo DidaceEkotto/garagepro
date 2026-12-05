@@ -23,6 +23,7 @@ class Customer extends Model
         'global_customer_id',
         'agency_id',
         'name',
+        'billing_code',
         'first_name',
         'gender',
         'id_number',

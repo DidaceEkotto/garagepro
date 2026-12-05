@@ -453,12 +453,15 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::put('/receptions/{reception}', [VehicleReceptionController::class, 'update'])->name('tenant.receptions.update');
         Route::post('/receptions/{reception}', [VehicleReceptionController::class, 'update'])->name('tenant.receptions.update_post');
         Route::post('/receptions/{reception}/retour-courtoisie', [VehicleReceptionController::class, 'returnCourtesy'])->name('tenant.receptions.return_courtesy');
+        Route::post('/receptions/{reception}/generer-or', [RepairOrderController::class, 'storeFromReception'])->name('tenant.receptions.generate_or');
 
         // Ordres de réparation, diagnostic & planification
         Route::get('/ordres-reparation', [RepairOrderController::class, 'index'])->name('tenant.repair_orders.index');
         Route::post('/ordres-reparation', [RepairOrderController::class, 'store'])->name('tenant.repair_orders.store');
         Route::post('/ordres-reparation/{repairOrder}/diagnostic', [RepairOrderController::class, 'saveDiagnostic'])->name('tenant.repair_orders.diagnostic');
         Route::post('/ordres-reparation/{repairOrder}/taches', [RepairOrderController::class, 'addTask'])->name('tenant.repair_orders.tasks.store');
+        Route::post('/ordres-reparation/{repairOrder}/main-doeuvre', [RepairOrderController::class, 'addLaborLine'])->name('tenant.repair_orders.labor.store');
+        Route::delete('/ordres-reparation/{repairOrder}/main-doeuvre/{index}', [RepairOrderController::class, 'removeLaborLine'])->name('tenant.repair_orders.labor.destroy');
 
         // Devis multi-versions, validation client & PDF
         Route::get('/devis', [QuoteController::class, 'index'])->name('tenant.quotes.index');

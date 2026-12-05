@@ -29,6 +29,7 @@ class Invoice extends Model
         'tenant_id',
         'agency_id',
         'customer_id',
+        'billing_code',
         'vehicle_id',
         'repair_order_id',
         'parent_invoice_id',

@@ -52,6 +52,7 @@ class SpaceSettingsController extends Controller
                 'late_penalty_per_hour' => (int) ($settings['late_penalty_per_hour'] ?? 1000),
                 'payroll_day_of_month' => isset($settings['payroll_day_of_month']) ? (int) $settings['payroll_day_of_month'] : 28,
                 'show_insurance_module' => array_key_exists('show_insurance_module', $settings) ? (bool) $settings['show_insurance_module'] : true,
+                'require_reception_before_or' => (bool) ($settings['require_reception_before_or'] ?? false),
             ],
         ]);
     }
@@ -87,6 +88,7 @@ class SpaceSettingsController extends Controller
             'late_penalty_per_hour' => ['required', 'integer', 'min:0'],
             'payroll_day_of_month' => ['nullable', 'integer', 'min:1', 'max:31'],
             'show_insurance_module' => ['nullable', 'boolean'],
+            'require_reception_before_or' => ['nullable', 'boolean'],
         ]);
 
         $tenant = $tenantContext->getTenant();
@@ -99,6 +101,9 @@ class SpaceSettingsController extends Controller
         $settings['payroll_day_of_month'] = ! empty($validated['payroll_day_of_month']) ? (int) $validated['payroll_day_of_month'] : null;
         if (array_key_exists('show_insurance_module', $validated)) {
             $settings['show_insurance_module'] = (bool) $validated['show_insurance_module'];
+        }
+        if (array_key_exists('require_reception_before_or', $validated)) {
+            $settings['require_reception_before_or'] = (bool) $validated['require_reception_before_or'];
         }
 
         if ($request->hasFile('logo')) {
