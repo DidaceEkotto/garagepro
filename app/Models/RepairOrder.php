@@ -24,6 +24,7 @@ class RepairOrder extends Model
     public const STATUS_WAITING_PARTS = 'attente_piece';
     public const STATUS_QUALITY_CHECK = 'controle_qualite';
     public const STATUS_COMPLETED = 'termine';
+    public const STATUS_CLOSED = 'cloture';
     public const STATUS_DELIVERED = 'livre';
 
     protected $fillable = [
@@ -39,9 +40,13 @@ class RepairOrder extends Model
         'order_number',
         'tracking_token',
         'status',
+        'closed_at',
+        'closed_by',
         'priority',
         'customer_complaint',
         'labor_lines',
+        'tst_lines',
+        'petite_fourniture_amount',
         'diagnostic_started_at',
         'diagnostic_ended_at',
         'diagnostic_checklist',
@@ -75,11 +80,14 @@ class RepairOrder extends Model
     protected function casts(): array
     {
         return [
+            'closed_at' => 'datetime',
             'diagnostic_started_at' => 'datetime',
             'diagnostic_ended_at' => 'datetime',
             'diagnostic_checklist' => 'array',
             'fault_codes' => 'array',
             'labor_lines' => 'array',
+            'tst_lines' => 'array',
+            'petite_fourniture_amount' => 'integer',
             'subtotal_ht' => 'integer',
             'discount_amount' => 'integer',
             'vat_amount' => 'integer',

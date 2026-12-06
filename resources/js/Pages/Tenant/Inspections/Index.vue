@@ -6,6 +6,7 @@ import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/Composables/useConfirm';
 import { useLightbox } from '@/composables/useLightbox';
 import { Head, router, useForm } from '@inertiajs/vue3';
+import { watch } from 'vue';
 
 const props = defineProps({
     inspections: { type: Array, default: () => [] },
@@ -18,14 +19,15 @@ const { confirm } = useConfirm();
 const { openLightbox } = useLightbox();
 
 const defaultChecklist = () => [
-    { category: 'Freinage', item: 'Plaquettes & Disques avant/arrière', state: 'ok', note: '' },
-    { category: 'Pneumatiques', item: 'Usure & Pression des 4 pneus', state: 'ok', note: '' },
-    { category: 'Énergie', item: 'Batterie & Alternateur', state: 'ok', note: '' },
-    { category: 'Moteur', item: 'Niveaux huile, refroidissement & freins', state: 'ok', note: '' },
-    { category: 'Liaison au sol', item: 'Amortisseurs, rotules & suspension', state: 'ok', note: '' },
-    { category: 'Visibilité', item: 'Éclairage, essuie-glaces & pare-brise', state: 'ok', note: '' },
-    { category: 'Moteur', item: 'Courroies, durites & étanchéité', state: 'ok', note: '' },
-    { category: 'Carrosserie', item: 'État général extérieur & châssis', state: 'ok', note: '' },
+    { category: 'Freinage & ABS', item: 'Plaquettes, disques, flexibles & efficacité freinage', state: 'ok', note: '' },
+    { category: 'Direction & Train avant', item: 'Jeu rotules, crémaillère & parallélisme', state: 'ok', note: '' },
+    { category: 'Pneumatiques', item: 'Usure, sculptures & pression des 4 pneus + secours', state: 'ok', note: '' },
+    { category: 'Éclairage & Signalisation', item: 'Feux croisement/route, clignotants, stop & plaque', state: 'ok', note: '' },
+    { category: 'Suspension', item: 'Amortisseurs, ressorts & silent-blocs', state: 'ok', note: '' },
+    { category: 'Échappement & Pollution', item: 'Ligne échappement, fixations & opacité fumées', state: 'ok', note: '' },
+    { category: 'Moteur & Niveaux', item: 'Huile, refroidissement, freins, courroies & étanchéité', state: 'ok', note: '' },
+    { category: 'Énergie', item: 'Batterie, cosses & charge alternateur', state: 'ok', note: '' },
+    { category: 'Visibilité & Sécurité', item: 'Pare-brise, essuie-glaces, ceintures, triangle & extincteur', state: 'ok', note: '' },
 ];
 
 const form = useForm({
@@ -36,6 +38,17 @@ const form = useForm({
     photos: [],
     summary_notes: '',
 });
+
+watch(
+    () => form.repair_order_id,
+    (roId) => {
+        if (!roId) return;
+        const ro = (props.repairOrders ?? []).find((item) => Number(item.id) === Number(roId));
+        if (ro?.vehicle_id) {
+            form.vehicle_id = ro.vehicle_id;
+        }
+    }
+);
 
 function submitInspection() {
     form.post('/inspections', {
@@ -137,9 +150,14 @@ function countState(checklist, state) {
                             <span v-if="insp.whatsapp_sent_at"><i class="bi bi-check2-all text-success me-1"></i>Envoyé le {{ insp.whatsapp_sent_at }}</span>
                             <span v-else>Non encore envoyé sur WhatsApp</span>
                         </small>
-                        <button type="button" class="btn btn-outline-success btn-sm" @click="sendWhatsapp(insp)">
-                            <i class="bi bi-whatsapp me-1"></i>Envoyer au client
-                        </button>
+                        <div class="d-flex gap-1">
+                            <a :href="`/inspections/${insp.id}/pdf`" class="btn btn-outline-dark btn-sm">
+                                <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                            </a>
+                            <button type="button" class="btn btn-outline-success btn-sm" @click="sendWhatsapp(insp)">
+                                <i class="bi bi-whatsapp me-1"></i>Envoyer au client
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -149,8 +167,11 @@ function countState(checklist, state) {
             <form @submit.prevent="submitInspection">
                 <div class="row g-2 mb-3">
                     <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Véhicule <span class="text-danger">*</span></label>
-                        <select v-model="form.vehicle_id" class="form-select" required>
+                        <label class="form-label small fw-semibold">
+                            Véhicule <span v-if="!form.repair_order_id" class="text-danger">*</span>
+                            <span v-else class="text-muted fw-normal">(facultatif si OR saisi)</span>
+                        </label>
+                        <select v-model="form.vehicle_id" class="form-select" :required="!form.repair_order_id">
                             <option value="">-- Choisir un véhicule --</option>
                             <option v-for="v in vehicles" :key="v.id" :value="v.id">
                                 {{ v.license_plate }} — {{ v.brand }} {{ v.model }} ({{ v.customer?.name ?? '' }})

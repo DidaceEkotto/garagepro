@@ -4,7 +4,7 @@ import StaticModal from '@/Components/StaticModal.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 const props = defineProps({
     invoices: Object,
@@ -88,7 +88,11 @@ watch(
     (roId) => {
         const ro = (props.repairOrders ?? []).find((r) => Number(r.id) === Number(roId));
         const movements = ro?.stock_movements ?? [];
+        const tstLines = Array.isArray(ro?.tst_lines) ? ro.tst_lines : [];
         const laborLines = Array.isArray(ro?.labor_lines) ? ro.labor_lines : [];
+        const laborSum = laborLines.reduce((acc, l) => acc + Math.max(1, Number(l.quantity || 1)) * Number(l.unit_price || 0), 0);
+        const pfAmt = Number(ro?.petite_fourniture_amount || Math.round(laborSum * 0.1));
+
         const combined = [
             ...movements.map((mv) => ({
                 type: mv.part?.category === 'consommable' || mv.part?.category === 'lubrifiant' ? 'consommable' : 'piece',
@@ -96,12 +100,24 @@ watch(
                 quantity: Math.max(1, Math.abs(Number(mv.quantity || 1))),
                 unit_price: Number(mv.part?.selling_price ?? 0),
             })),
+            ...tstLines.map((t) => ({
+                type: 'sous_traitance',
+                description: t.description || 'Travaux sous-traités (TST)',
+                quantity: 1,
+                unit_price: Number(t.amount || 0),
+            })),
             ...laborLines.map((l) => ({
                 type: 'main_oeuvre',
                 description: l.description || 'Main-d\'œuvre',
                 quantity: Math.max(1, Number(l.quantity || 1)),
                 unit_price: Number(l.unit_price || 0),
             })),
+            ...(pfAmt > 0 ? [{
+                type: 'petite_fourniture',
+                description: 'PF (Petite Fourniture — 10% Main-d\'œuvre)',
+                quantity: 1,
+                unit_price: pfAmt,
+            }] : []),
         ];
         if (combined.length > 0) {
             invoiceForm.items = combined;
@@ -109,6 +125,15 @@ watch(
     },
     { immediate: true }
 );
+
+onMounted(() => {
+    const params = new URLSearchParams(window.location.search);
+    const roParam = params.get('repair_order_id');
+    if (roParam) {
+        invoiceForm.repair_order_id = Number(roParam);
+        window.bootstrap?.Modal.getOrCreateInstance(document.getElementById('modalAddInvoice'))?.show();
+    }
+});
 
 const payForm = useForm({
     payment_method: 'especes',
@@ -143,14 +168,25 @@ function submitPayment() {
 }
 
 const { askConfirm } = useConfirm();
+const creditNoteTarget = ref(null);
+const creditNoteForm = useForm({
+    credit_note_reason: '',
+});
 
-function createCreditNote(id) {
-    askConfirm({
-        title: 'Émettre un avoir',
-        message: 'Voulez-vous vraiment émettre un avoir pour annuler comptablement cette facture ?',
-        confirmLabel: 'Émettre l\'avoir',
-        confirmClass: 'btn-danger',
-        onConfirm: () => router.post(`/factures/${id}/avoir`),
+function createCreditNote(inv) {
+    creditNoteTarget.value = inv;
+    creditNoteForm.reset('credit_note_reason');
+    creditNoteForm.clearErrors();
+    window.bootstrap?.Modal.getOrCreateInstance(document.getElementById('modalCreditNote'))?.show();
+}
+
+function submitCreditNote() {
+    if (!creditNoteTarget.value) return;
+    creditNoteForm.post(`/factures/${creditNoteTarget.value.id}/avoir`, {
+        onSuccess: () => {
+            creditNoteForm.reset('credit_note_reason');
+            window.bootstrap?.Modal.getInstance(document.getElementById('modalCreditNote'))?.hide();
+        },
     });
 }
 
@@ -225,8 +261,14 @@ function submitClosure() {
                         <tbody>
                             <tr v-for="inv in invoices.data" :key="inv.id">
                                 <td>
-                                    <div class="fw-bold">{{ inv.invoice_number }}</div>
+                                    <div class="fw-bold">
+                                        {{ inv.invoice_number }}
+                                        <i v-if="inv.type === 'facture'" class="bi bi-lock-fill text-secondary ms-1" title="Facture validée et verrouillée (seul un avoir comptable est possible)"></i>
+                                    </div>
                                     <div class="small text-muted">{{ inv.type }}</div>
+                                    <div v-if="inv.type === 'avoir' && inv.credit_note_reason" class="small text-danger mt-1">
+                                        Motif : {{ inv.credit_note_reason }}
+                                    </div>
                                 </td>
                                 <td>{{ inv.customer?.name }}</td>
                                 <td>
@@ -263,7 +305,7 @@ function submitClosure() {
                                     <button v-if="inv.type === 'facture' && inv.status !== 'payee' && inv.customer?.email" type="button" class="btn btn-outline-info btn-sm me-1" @click="remindInvoice(inv.id)">
                                         <i class="bi bi-envelope-paper me-1"></i>Relancer
                                     </button>
-                                    <button v-if="inv.type === 'facture'" type="button" class="btn btn-outline-warning btn-sm me-1" @click="createCreditNote(inv.id)">Avoir</button>
+                                    <button v-if="inv.type === 'facture'" type="button" class="btn btn-outline-warning btn-sm me-1 text-dark" @click="createCreditNote(inv)">Avoir</button>
                                     <a v-if="inv.payments?.length" :href="`/paiements/${inv.payments[0].id}/recu-pdf`" class="btn btn-outline-primary btn-sm me-1">Reçu PDF</a>
                                     <a v-if="inv.payments?.length" :href="`/paiements/${inv.payments[0].id}/imprimer`" target="_blank" class="btn btn-outline-secondary btn-sm me-1">
                                         <i class="bi bi-printer"></i>
@@ -418,6 +460,32 @@ function submitClosure() {
                 <div class="d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
                     <button type="submit" class="btn btn-primary px-4" :disabled="closureForm.processing">Clôturer</button>
+                </div>
+            </form>
+        </StaticModal>
+
+        <StaticModal id="modalCreditNote" :title="creditNoteTarget ? `Demande d'Avoir Comptable — ${creditNoteTarget.invoice_number}` : 'Avoir comptable'">
+            <form @submit.prevent="submitCreditNote">
+                <div class="alert alert-warning small mb-3">
+                    <i class="bi bi-shield-lock me-1"></i>
+                    Une facture émise est <strong>verrouillée</strong> et ne peut ni être modifiée ni annulée par un opérateur. Seul le service comptable / gérant peut émettre un avoir justifié.
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Motif justificatif de l'avoir <span class="text-danger">*</span></label>
+                    <textarea
+                        v-model="creditNoteForm.credit_note_reason"
+                        rows="3"
+                        class="form-control"
+                        :class="{ 'is-invalid': creditNoteForm.errors.credit_note_reason }"
+                        placeholder="Ex: Erreur de tarification main-d'œuvre, retour pièce non montée, geste commercial validé..."
+                        required
+                        minlength="5"
+                    ></textarea>
+                    <div v-if="creditNoteForm.errors.credit_note_reason" class="invalid-feedback">{{ creditNoteForm.errors.credit_note_reason }}</div>
+                </div>
+                <div class="d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="btn btn-danger px-4" :disabled="creditNoteForm.processing">Émettre l'avoir</button>
                 </div>
             </form>
         </StaticModal>

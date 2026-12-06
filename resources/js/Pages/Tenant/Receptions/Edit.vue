@@ -40,6 +40,7 @@ const quickBelongings = [
     'Triangle',
     'Gilet jaune',
     'Carte grise',
+    'Clé de roue',
     'Clé antivol',
     'Extincteur',
 ];
@@ -226,7 +227,7 @@ function submitEdit() {
 
                     <div class="card border-0 shadow-sm rounded-4">
                         <div class="card-body p-4">
-                            <label class="form-label small fw-semibold">Observations / Notes</label>
+                            <label class="form-label small fw-semibold">Effet client / Plainte client</label>
                             <textarea v-model="form.notes" rows="3" class="form-control"></textarea>
                         </div>
                     </div>

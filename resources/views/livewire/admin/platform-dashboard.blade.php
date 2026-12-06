@@ -650,6 +650,9 @@
                                                     <i class="bi bi-pause-circle me-1"></i>Suspendre
                                                 </button>
                                             @endif
+                                            <button type="button" wire:click="toggleFleetsModule({{ $t->id }})" class="btn btn-sm py-0 px-2 fw-semibold {{ ($t->settings['show_fleets_module'] ?? false) ? 'btn-success' : 'btn-outline-secondary' }}" title="Activer ou masquer le module Flottes B2B pour cet établissement">
+                                                <i class="bi bi-buildings me-1"></i>Flottes: {{ ($t->settings['show_fleets_module'] ?? false) ? 'ON' : 'OFF' }}
+                                            </button>
                                             <button type="button" wire:click="impersonateTenant({{ $t->id }})" class="btn btn-dark btn-sm py-0 px-2">Support</button>
                                         </div>
                                     </td>

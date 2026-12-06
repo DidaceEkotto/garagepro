@@ -101,9 +101,10 @@ const moveForm = useForm({
 
 const quickOrForm = useForm({
     order_number: '',
+    external_sale: false,
+    external_customer_name: '',
     part_id: props.parts?.data?.[0]?.id ?? '',
     quantity: 1,
-    requested_by_employee_id: '',
     bill_to_order: true,
 });
 
@@ -117,11 +118,12 @@ const quickOrTotalPreview = computed(() => {
 });
 
 function submitQuickOrBilling() {
-    if (!quickOrForm.part_id || !quickOrForm.order_number?.trim()) return;
+    if (!quickOrForm.part_id) return;
+    if (!quickOrForm.external_sale && !quickOrForm.order_number?.trim()) return;
     quickOrForm.post(`/stock/pieces/${quickOrForm.part_id}/sortie`, {
         preserveScroll: true,
         onSuccess: () => {
-            quickOrForm.reset('quantity', 'requested_by_employee_id');
+            quickOrForm.reset('quantity', 'external_customer_name');
             quickOrForm.quantity = 1;
         },
     });
@@ -198,8 +200,14 @@ function submitMovement() {
                 </span>
             </div>
             <div class="card-body py-3">
+                <div class="form-check form-switch mb-2">
+                    <input id="externalSaleSwitch" v-model="quickOrForm.external_sale" type="checkbox" class="form-check-input" />
+                    <label for="externalSaleSwitch" class="form-check-label small fw-semibold">
+                        Vente externe / comptoir (sans N° d'OR)
+                    </label>
+                </div>
                 <form class="row g-2 align-items-end" @submit.prevent="submitQuickOrBilling">
-                    <div class="col-md-3">
+                    <div v-if="!quickOrForm.external_sale" class="col-md-4">
                         <label class="form-label small fw-semibold">1. Numéro d'OR <span class="text-danger">*</span></label>
                         <RepairOrderAutocomplete
                             v-model="quickOrForm.order_number"
@@ -207,11 +215,15 @@ function submitMovement() {
                             value-field="order_number"
                             placeholder="Rechercher un N° d'OR..."
                             :is-invalid="Boolean(quickOrForm.errors.order_number)"
-                            required
+                            :required="!quickOrForm.external_sale"
                         />
                         <div v-if="quickOrForm.errors.order_number" class="text-danger small mt-1">{{ quickOrForm.errors.order_number }}</div>
                     </div>
-                    <div class="col-md-4">
+                    <div v-else class="col-md-4">
+                        <label class="form-label small fw-semibold">1. Client comptoir (optionnel)</label>
+                        <input v-model="quickOrForm.external_customer_name" type="text" class="form-control" placeholder="Ex: Client passage / Comptoir" />
+                    </div>
+                    <div class="col-md-5">
                         <label class="form-label small fw-semibold">2. Pièce / Lubrifiant <span class="text-danger">*</span></label>
                         <select v-model="quickOrForm.part_id" class="form-select" required>
                             <option value="">-- Choisir une pièce --</option>
@@ -225,15 +237,8 @@ function submitMovement() {
                         <input v-model.number="quickOrForm.quantity" type="number" min="1" class="form-control" required />
                     </div>
                     <div class="col-md-2">
-                        <label class="form-label small">Demandeur (opt.)</label>
-                        <select v-model="quickOrForm.requested_by_employee_id" class="form-select">
-                            <option value="">-- Optionnel --</option>
-                            <option v-for="m in mechanics" :key="`qm-${m.id}`" :value="m.id">{{ m.full_name }}</option>
-                        </select>
-                    </div>
-                    <div class="col-md-2">
                         <button type="submit" class="btn btn-primary w-100" :disabled="quickOrForm.processing">
-                            <i class="bi bi-receipt me-1"></i>Facturer dans l'OR
+                            <i class="bi bi-receipt me-1"></i>{{ quickOrForm.external_sale ? 'Vendre' : 'Facturer OR' }}
                         </button>
                     </div>
                 </form>
@@ -415,15 +420,18 @@ function submitMovement() {
             <div class="table-responsive">
                 <table class="table table-sm mb-0 align-middle">
                     <thead class="table-light">
-                        <tr><th>Pièce</th><th>Opération</th><th>Qté</th><th>Garagiste demandeur</th><th>Réf</th><th>Date</th></tr>
+                        <tr><th>Réf. Pièce (SKU)</th><th>Opération</th><th>Qté</th><th>Opérateur / Demandeur</th><th>N° OR / Réf</th><th>Date</th></tr>
                     </thead>
                     <tbody>
                         <tr v-for="mv in recentMovements" :key="mv.id">
-                            <td class="fw-semibold">{{ mv.part?.name }}</td>
+                            <td>
+                                <div class="fw-semibold">{{ mv.part?.name }}</div>
+                                <div v-if="mv.part?.sku" class="small text-muted">SKU : {{ mv.part.sku }}</div>
+                            </td>
                             <td><span class="badge bg-light text-dark border">{{ mv.type }}</span></td>
                             <td :class="mv.quantity < 0 ? 'text-danger fw-bold' : 'text-success fw-bold'">{{ mv.quantity }}</td>
-                            <td>{{ mv.requested_by?.full_name ?? '-' }}</td>
-                            <td class="small">{{ mv.reference ?? '-' }}</td>
+                            <td>{{ mv.requested_by?.full_name || mv.user?.name || '-' }}</td>
+                            <td class="small fw-semibold">{{ mv.reference ?? '-' }}</td>
                             <td class="small text-muted">{{ new Date(mv.created_at).toLocaleString('fr-FR') }}</td>
                         </tr>
                     </tbody>

@@ -293,7 +293,7 @@ async function updateCustomer() {
 
         <form class="input-group mb-3 shadow-sm" @submit.prevent="doSearch">
             <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
-            <input v-model="query" type="search" class="form-control border-start-0" placeholder="Rechercher par nom, téléphone ou immatriculation..." />
+            <input v-model="query" type="search" class="form-control border-start-0" placeholder="Rechercher par nom, téléphone, immatriculation ou N° d'OR..." />
             <button class="btn btn-primary px-4" type="submit">Rechercher</button>
         </form>
 
@@ -426,6 +426,7 @@ async function updateCustomer() {
                             <option value="particulier">Particulier</option>
                             <option value="entreprise">Entreprise</option>
                             <option value="flotte">Flotte</option>
+                            <option value="assurance">Compagnie d'assurance</option>
                         </select>
                     </div>
                 </div>
@@ -448,12 +449,12 @@ async function updateCustomer() {
                 <div class="mb-3">
                     <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" @click="showExtraClientFields = !showExtraClientFields">
                         <i class="bi me-1" :class="showExtraClientFields ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-                        {{ showExtraClientFields ? 'Masquer les informations complémentaires' : 'Informations complémentaires (CNI, sexe, photo, notes — optionnel)' }}
+                        {{ showExtraClientFields ? 'Masquer les informations complémentaires' : 'Informations complémentaires (CNI, sexe, profession — optionnel)' }}
                     </button>
                 </div>
 
                 <div v-if="showExtraClientFields" class="p-3 rounded-3 bg-light border mb-3">
-                    <div class="row g-2 mb-3">
+                    <div class="row g-2">
                         <div class="col-md-4">
                             <label class="form-label small">N° CNI ou Passeport (facultatif)</label>
                             <input v-model="form.id_number" type="text" class="form-control" :class="{ 'is-invalid': form.errors.id_number }" placeholder="Ex: 112233445" />
@@ -471,25 +472,6 @@ async function updateCustomer() {
                             <label class="form-label small">Profession (facultatif)</label>
                             <input v-model="form.profession" type="text" class="form-control" placeholder="Ex: Commerçant" />
                         </div>
-                    </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label small">Date de naissance (facultatif)</label>
-                            <DatePickerInput v-model="form.date_of_birth" />
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small">Contact d'urgence (facultatif)</label>
-                            <input v-model="form.emergency_contact" type="text" class="form-control" placeholder="Nom & téléphone" />
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small">Description / Notes (facultatif)</label>
-                        <textarea v-model="form.description" rows="2" class="form-control" placeholder="Notes complémentaires..."></textarea>
-                    </div>
-                    <div>
-                        <label class="form-label small">Photo de profil (facultatif)</label>
-                        <FileDropzone v-model="form.photo" label="Glissez-déposez la photo de profil ou cliquez pour choisir" />
-                        <div v-if="form.errors.photo" class="text-danger small mt-1">{{ form.errors.photo }}</div>
                     </div>
                 </div>
 
@@ -552,6 +534,7 @@ async function updateCustomer() {
                             <option value="particulier">Particulier</option>
                             <option value="entreprise">Entreprise</option>
                             <option value="flotte">Flotte</option>
+                            <option value="assurance">Compagnie d'assurance</option>
                         </select>
                     </div>
                     <div class="col-md-4">
@@ -565,51 +548,19 @@ async function updateCustomer() {
                     </div>
                 </div>
 
-                <div class="row g-2 mb-3">
+                <div class="row g-2 mb-4">
                     <div class="col-md-4">
                         <label class="form-label small">Profession (facultatif)</label>
                         <input v-model="editForm.profession" type="text" class="form-control" />
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small">Date de naissance (facultatif)</label>
-                        <DatePickerInput v-model="editForm.date_of_birth" />
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small">Contact d'urgence (facultatif)</label>
-                        <input v-model="editForm.emergency_contact" type="text" class="form-control" />
-                    </div>
-                </div>
-
-                <div class="row g-2 mb-3">
-                    <div class="col-md-6">
                         <label class="form-label small">Adresse / Quartier (facultatif)</label>
                         <input v-model="editForm.address" type="text" class="form-control" />
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="form-label small">Entreprise (si pro / flotte)</label>
                         <input v-model="editForm.company_name" type="text" class="form-control" />
                     </div>
-                </div>
-
-                <div class="mb-3">
-                    <label class="form-label small">Description (facultatif)</label>
-                    <textarea v-model="editForm.description" rows="2" class="form-control"></textarea>
-                </div>
-
-                <div class="mb-4">
-                    <label class="form-label small">Nouvelle photo de profil (facultatif)</label>
-                    <div v-if="editingCustomer.photo_path" class="mb-2 d-flex align-items-center gap-2">
-                        <img
-                            :src="`/storage/${editingCustomer.photo_path}`"
-                            :alt="editingCustomer.name"
-                            class="rounded border"
-                            style="width: 48px; height: 48px; object-fit: cover; cursor: zoom-in;"
-                            @click="openLightbox([`/storage/${editingCustomer.photo_path}`], 0, editingCustomer.name)"
-                        />
-                        <span class="small text-muted">Photo actuelle (cliquer pour agrandir)</span>
-                    </div>
-                    <FileDropzone v-model="editForm.photo" label="Glissez-déposez une nouvelle photo ou cliquez pour remplacer" />
-                    <div v-if="editForm.errors.photo" class="text-danger small mt-1">{{ editForm.errors.photo }}</div>
                 </div>
 
                 <div class="d-flex justify-content-end gap-2">

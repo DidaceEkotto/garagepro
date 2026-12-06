@@ -19,11 +19,12 @@ const form = useForm({
     customer_id: '',
     vehicle_id: '',
     repair_order_id: '',
+    label: '',
     discount_amount: 0,
     deposit_required: 0,
     notes: '',
     items: [
-        { type: 'main_oeuvre', part_condition: null, urgency: 'urgent', description: '', quantity: 1, unit_price: 15000 },
+        { type: 'main_oeuvre', part_condition: null, urgency: 'urgent', availability_status: 'D', description: '', quantity: 1, unit_price: 15000 },
     ],
 });
 
@@ -63,7 +64,7 @@ const totalHt = computed(() =>
 );
 
 function addItem() {
-    form.items.push({ type: 'piece', part_condition: 'neuve', urgency: 'urgent', description: '', quantity: 1, unit_price: 0 });
+    form.items.push({ type: 'piece', part_condition: 'neuve', urgency: 'urgent', availability_status: 'D', description: '', quantity: 1, unit_price: 0 });
 }
 
 function removeItem(idx) {
@@ -157,6 +158,7 @@ const revisingQuote = ref(null);
 const copiedQuoteId = ref(null);
 
 const reviseForm = useForm({
+    label: '',
     discount_amount: 0,
     deposit_required: 0,
     notes: '',
@@ -170,6 +172,7 @@ const reviseTotalHt = computed(() =>
 async function openReviseModal(q) {
     revisingQuote.value = q;
     reviseForm.clearErrors();
+    reviseForm.label = q.label ?? '';
     reviseForm.discount_amount = q.discount_amount ?? 0;
     reviseForm.deposit_required = q.deposit_required ?? 0;
     reviseForm.notes = q.notes ?? '';
@@ -178,17 +181,18 @@ async function openReviseModal(q) {
               type: it.type || 'main_oeuvre',
               part_condition: it.part_condition || null,
               urgency: it.urgency || 'urgent',
+              availability_status: it.availability_status || 'D',
               description: it.description || '',
               quantity: it.quantity || 1,
               unit_price: it.unit_price || 0,
           }))
-        : [{ type: 'main_oeuvre', part_condition: null, urgency: 'urgent', description: '', quantity: 1, unit_price: 0 }];
+        : [{ type: 'main_oeuvre', part_condition: null, urgency: 'urgent', availability_status: 'D', description: '', quantity: 1, unit_price: 0 }];
     await nextTick();
     window.bootstrap?.Modal.getOrCreateInstance(document.getElementById('modalReviseQuote'))?.show();
 }
 
 function addReviseItem() {
-    reviseForm.items.push({ type: 'piece', part_condition: 'neuve', urgency: 'urgent', description: '', quantity: 1, unit_price: 0 });
+    reviseForm.items.push({ type: 'piece', part_condition: 'neuve', urgency: 'urgent', availability_status: 'D', description: '', quantity: 1, unit_price: 0 });
 }
 
 function removeReviseItem(idx) {
@@ -359,8 +363,16 @@ function quoteStatusMeta(status) {
                     </div>
                 </div>
 
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Libellé (résumé des travaux)</label>
+                    <textarea v-model="form.label" rows="2" class="form-control form-control-sm" placeholder="Ex: Dépose et remplacement de la crémaillère, filtre à air, réglage parallélisme..."></textarea>
+                </div>
+
                 <div class="mb-2 d-flex justify-content-between align-items-center">
-                    <span class="form-label small mb-0">Lignes du devis</span>
+                    <div>
+                        <span class="form-label small mb-0 fw-semibold">Lignes du devis</span>
+                        <span class="text-muted ms-2" style="font-size: 0.72rem;">Statut : D=Dispo · EC=En commande · T=Travaux · N=Non dispo</span>
+                    </div>
                     <button type="button" class="btn btn-outline-primary btn-sm" @click="addItem">+ Ajouter une ligne</button>
                 </div>
 
@@ -368,20 +380,29 @@ function quoteStatusMeta(status) {
                     <div class="row g-2 mb-2">
                         <div class="col-md-3">
                             <select v-model="item.type" class="form-select form-select-sm">
-                                <option value="main_oeuvre">Main-d'œuvre</option>
                                 <option value="piece">Pièce</option>
                                 <option value="consommable">Consommable</option>
-                                <option value="sous_traitance">Sous-traitance</option>
+                                <option value="sous_traitance">TST (Sous-traitance)</option>
+                                <option value="main_oeuvre">Main-d'œuvre</option>
+                                <option value="petite_fourniture">PF (Petite Fourniture)</option>
                             </select>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <select v-model="item.urgency" class="form-select form-select-sm">
                                 <option value="urgent">Urgent</option>
                                 <option value="recommande">Recommandé</option>
                                 <option value="optionnel">Optionnel</option>
                             </select>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-2">
+                            <select v-model="item.availability_status" class="form-select form-select-sm" title="Disponibilité pièce/prestation">
+                                <option value="D">D (Dispo)</option>
+                                <option value="EC">EC (Commande)</option>
+                                <option value="T">T (Travaux)</option>
+                                <option value="N">N (Indispo)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
                             <div class="input-group input-group-sm">
                                 <input v-model="item.description" type="text" class="form-control" placeholder="Description..." required />
                                 <button
@@ -496,6 +517,11 @@ function quoteStatusMeta(status) {
                     « {{ revisingQuote.rejection_reason }} »
                 </div>
 
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Libellé (résumé des travaux)</label>
+                    <textarea v-model="reviseForm.label" rows="2" class="form-control form-control-sm" placeholder="Résumé des travaux..."></textarea>
+                </div>
+
                 <div class="mb-2 d-flex justify-content-between align-items-center">
                     <span class="form-label small fw-bold mb-0">Lignes du devis réajusté</span>
                     <button type="button" class="btn btn-outline-primary btn-sm" @click="addReviseItem">+ Ajouter une ligne</button>
@@ -505,20 +531,29 @@ function quoteStatusMeta(status) {
                     <div class="row g-2 mb-2">
                         <div class="col-md-3">
                             <select v-model="item.type" class="form-select form-select-sm no-select2">
-                                <option value="main_oeuvre">Main-d'œuvre</option>
                                 <option value="piece">Pièce</option>
                                 <option value="consommable">Consommable</option>
-                                <option value="sous_traitance">Sous-traitance</option>
+                                <option value="sous_traitance">TST (Sous-traitance)</option>
+                                <option value="main_oeuvre">Main-d'œuvre</option>
+                                <option value="petite_fourniture">PF (Petite Fourniture)</option>
                             </select>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <select v-model="item.urgency" class="form-select form-select-sm no-select2">
                                 <option value="urgent">Urgent</option>
                                 <option value="recommande">Recommandé</option>
                                 <option value="optionnel">Optionnel</option>
                             </select>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-2">
+                            <select v-model="item.availability_status" class="form-select form-select-sm no-select2">
+                                <option value="D">D (Dispo)</option>
+                                <option value="EC">EC (Commande)</option>
+                                <option value="T">T (Travaux)</option>
+                                <option value="N">N (Indispo)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
                             <input v-model="item.description" type="text" class="form-control form-control-sm" placeholder="Description..." required />
                         </div>
                     </div>

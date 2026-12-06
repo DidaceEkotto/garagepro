@@ -31,8 +31,10 @@ class RepairOrderController extends Controller
         $query = RepairOrder::with([
             'customer',
             'vehicle',
+            'agency:id,name,code',
             'mechanic',
             'tasks',
+            'invoices:id,repair_order_id,invoice_number,type,status,total_ttc,paid_amount,issued_at',
             'reception:id,customer_id,vehicle_id,visit_reason,mileage_in,created_at',
             'stockMovements' => fn ($q) => $q->where('type', 'sortie_or')->with('part:id,sku,name,category,selling_price'),
         ]);
@@ -41,13 +43,24 @@ class RepairOrderController extends Controller
             $query->where('assigned_mechanic_id', $user->id);
         }
 
-        $orders = $query->latest()->paginate(20);
+        if ($request->filled('status')) {
+            $query->where('status', (string) $request->string('status'));
+        }
+
+        $orders = $query->latest()->paginate(20)->withQueryString();
         $orders->getCollection()->each->ensureTrackingToken();
 
-        $tenantSettings = $tenantContext->getTenant()?->settings ?? [];
+        $tenant = $tenantContext->getTenant();
+        $tenantSettings = $tenant?->settings ?? [];
+        $closedUnbilledCount = RepairOrder::whereIn('status', [RepairOrder::STATUS_CLOSED, RepairOrder::STATUS_COMPLETED])
+            ->whereDoesntHave('invoices', fn ($q) => $q->where('type', '!=', 'avoir')->where('status', '!=', 'annulee'))
+            ->count();
 
         return Inertia::render('Tenant/RepairOrders/Index', [
             'repairOrders' => $orders,
+            'statusFilter' => (string) $request->string('status', ''),
+            'closedUnbilledCount' => $closedUnbilledCount,
+            'vatRate' => (float) ($tenant?->vat_rate ?? 0),
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
             'customers' => Customer::orderBy('name')->get(['id', 'name']),
             'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model', 'vin', 'mileage', 'first_registration_date']),
@@ -216,6 +229,10 @@ class RepairOrderController extends Controller
     {
         $this->authorize('update', $repairOrder);
 
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours avant de modifier la main-d\'œuvre.');
+        }
+
         $validated = $request->validate([
             'description' => ['required', 'string', 'max:255'],
             'quantity' => ['required', 'integer', 'min:1'],
@@ -232,15 +249,19 @@ class RepairOrderController extends Controller
                 'total_price' => (int) $validated['quantity'] * (int) $validated['unit_price'],
             ];
 
-            $this->recalculateOrderTotals($locked, $lines, $tenantContext);
+            $this->recalculateOrderTotals($locked, $lines, null, $tenantContext);
         });
 
-        return back()->with('success', 'Ligne de main-d\'œuvre ajoutée à l\'OR.');
+        return back()->with('success', 'Ligne de main-d\'œuvre ajoutée à l\'OR (PF 10% recalculée automatiquement).');
     }
 
     public function removeLaborLine(RepairOrder $repairOrder, int $index, TenantContext $tenantContext): RedirectResponse
     {
         $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours avant de modifier la main-d\'œuvre.');
+        }
 
         DB::transaction(function () use ($repairOrder, $index, $tenantContext): void {
             $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
@@ -249,10 +270,115 @@ class RepairOrderController extends Controller
                 array_splice($lines, $index, 1);
             }
 
-            $this->recalculateOrderTotals($locked, $lines, $tenantContext);
+            $this->recalculateOrderTotals($locked, $lines, null, $tenantContext);
         });
 
         return back()->with('success', 'Ligne de main-d\'œuvre retirée.');
+    }
+
+    public function addTstLine(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours avant de modifier les TST.');
+        }
+
+        $validated = $request->validate([
+            'description' => ['required', 'string', 'max:255'],
+            'subcontractor_name' => ['nullable', 'string', 'max:120'],
+            'amount' => ['required', 'integer', 'min:0'],
+        ]);
+
+        DB::transaction(function () use ($repairOrder, $validated, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            $tstLines = is_array($locked->tst_lines) ? $locked->tst_lines : [];
+            $tstLines[] = [
+                'description' => trim($validated['description']),
+                'subcontractor_name' => trim((string) ($validated['subcontractor_name'] ?? '')),
+                'amount' => (int) $validated['amount'],
+            ];
+
+            $this->recalculateOrderTotals($locked, null, $tstLines, $tenantContext);
+        });
+
+        return back()->with('success', 'Travail sous-traité (TST) ajouté à l\'OR.');
+    }
+
+    public function removeTstLine(RepairOrder $repairOrder, int $index, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours avant de modifier les TST.');
+        }
+
+        DB::transaction(function () use ($repairOrder, $index, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            $tstLines = is_array($locked->tst_lines) ? array_values($locked->tst_lines) : [];
+            if (array_key_exists($index, $tstLines)) {
+                array_splice($tstLines, $index, 1);
+            }
+
+            $this->recalculateOrderTotals($locked, null, $tstLines, $tenantContext);
+        });
+
+        return back()->with('success', 'Ligne TST retirée.');
+    }
+
+    public function closeOrder(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->hasActiveInvoice($repairOrder)) {
+            return back()->with('error', 'Cet OR est déjà facturé.');
+        }
+
+        DB::transaction(function () use ($repairOrder, $request, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            $this->recalculateOrderTotals($locked, null, null, $tenantContext);
+            $locked->update([
+                'status' => RepairOrder::STATUS_CLOSED,
+                'closed_at' => now(),
+                'closed_by' => $request->user('web')?->id,
+            ]);
+        });
+
+        AuditLog::record('repair_order.closed', subject: $repairOrder, actor: $request->user('web'), tenantId: $tenantContext->id(), request: $request);
+
+        return back()->with('success', "OR {$repairOrder->order_number} clôturé. Vous pouvez prévisualiser la facture ou le facturer.");
+    }
+
+    public function reopenOrder(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->hasActiveInvoice($repairOrder)) {
+            return back()->with('error', 'Impossible de rouvrir cet OR : une facture a déjà été émise. Veuillez passer par un avoir comptable.');
+        }
+
+        $repairOrder->update([
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+            'closed_at' => null,
+            'closed_by' => null,
+        ]);
+
+        AuditLog::record('repair_order.reopened', subject: $repairOrder, actor: $request->user('web'), tenantId: $tenantContext->id(), request: $request);
+
+        return back()->with('success', "OR {$repairOrder->order_number} remis en cours pour correction.");
+    }
+
+    private function hasActiveInvoice(RepairOrder $order): bool
+    {
+        return $order->invoices()
+            ->where('type', 'facture')
+            ->where('status', '!=', 'annulee')
+            ->exists();
+    }
+
+    private function isOrderLocked(RepairOrder $order): bool
+    {
+        return $order->status === RepairOrder::STATUS_CLOSED || $this->hasActiveInvoice($order);
     }
 
     public function storeFromReception(
@@ -297,28 +423,40 @@ class RepairOrderController extends Controller
     }
 
     /**
-     * @param  array<int, array<string, mixed>>  $laborLines
+     * @param  array<int, array<string, mixed>>|null  $laborLines
+     * @param  array<int, array<string, mixed>>|null  $tstLines
      */
-    private function recalculateOrderTotals(RepairOrder $order, array $laborLines, TenantContext $tenantContext): void
+    private function recalculateOrderTotals(RepairOrder $order, ?array $laborLines, ?array $tstLines, TenantContext $tenantContext): void
     {
+        $finalLaborLines = $laborLines ?? (is_array($order->labor_lines) ? $order->labor_lines : []);
+        $finalTstLines = $tstLines ?? (is_array($order->tst_lines) ? $order->tst_lines : []);
+
         $partsTotal = (int) $order->stockMovements()
             ->where('type', 'sortie_or')
             ->with('part:id,selling_price')
             ->get()
             ->sum(fn ($mv) => abs((int) $mv->quantity) * (int) ($mv->part?->selling_price ?? 0));
 
-        $laborTotal = (int) collect($laborLines)->sum(
+        $laborTotal = (int) collect($finalLaborLines)->sum(
             fn ($line) => (int) ($line['quantity'] ?? 1) * (int) ($line['unit_price'] ?? 0)
         );
 
-        $subtotal = $partsTotal + $laborTotal;
+        $petiteFourniture = (int) round($laborTotal * 0.10);
+
+        $tstTotal = (int) collect($finalTstLines)->sum(
+            fn ($line) => (int) ($line['amount'] ?? 0)
+        );
+
+        $subtotal = $partsTotal + $laborTotal + $petiteFourniture + $tstTotal;
         $discount = (int) ($order->discount_amount ?? 0);
         $netHt = max(0, $subtotal - $discount);
         $vatRate = (float) ($tenantContext->getTenant()?->vat_rate ?? 0);
         $vat = (int) round(($netHt * $vatRate) / 100);
 
         $order->update([
-            'labor_lines' => $laborLines,
+            'labor_lines' => $finalLaborLines,
+            'tst_lines' => $finalTstLines,
+            'petite_fourniture_amount' => $petiteFourniture,
             'subtotal_ht' => $subtotal,
             'vat_amount' => $vat,
             'total_ttc' => $netHt + $vat,

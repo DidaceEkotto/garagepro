@@ -1688,7 +1688,8 @@ class RoleAndOwnerAccessTest extends TestCase
             ])
             ->assertSessionHas('success');
 
-        $this->assertSame(20000, $order->fresh()->subtotal_ht);
+        $this->assertSame(22000, $order->fresh()->subtotal_ht);
+        $this->assertSame(2000, $order->fresh()->petite_fourniture_amount);
         $this->assertCount(1, $order->fresh()->labor_lines);
 
         // 5. Facturer l'OR de Didace en utilisant le code de facturation 411-MAX01 -> facture émise au nom de Max Service

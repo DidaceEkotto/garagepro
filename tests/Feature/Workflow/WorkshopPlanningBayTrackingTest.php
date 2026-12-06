@@ -100,32 +100,32 @@ class WorkshopPlanningBayTrackingTest extends TestCase
 
         $baseUrl = 'http://garage-planning-pro.mboacar.com';
 
-        // 1. /rendez-vous et /planning-atelier exposent Pont 1..8 et plusieurs Zone Diagnostic
+        // 1. /rendez-vous et /planning-atelier exposent Piste 1..6 et plusieurs Zone Diagnostic
         $this->actingAs($owner, 'web')
             ->get("{$baseUrl}/planning-atelier")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Tenant/Planning/Index')
-                ->where('bays', fn ($bays) => collect($bays)->contains('Pont 1')
-                    && collect($bays)->contains('Pont 8')
+                ->where('bays', fn ($bays) => collect($bays)->contains('Piste 1')
+                    && collect($bays)->contains('Piste 6')
                     && collect($bays)->contains('Zone Diagnostic 1')
                     && collect($bays)->contains('Zone Diagnostic 3'))
             );
 
-        // 2. Affectation du Pont 6 au mécanicien -> alerte + WhatsApp + badge
+        // 2. Affectation de la Piste 6 au mécanicien -> alerte + WhatsApp + badge
         $this->actingAs($owner, 'web')
             ->patch("{$baseUrl}/planning-atelier/rdv/{$appointment->id}", [
-                'bay_name' => 'Pont 6',
+                'bay_name' => 'Piste 6',
                 'assigned_mechanic_id' => $mechanic->id,
             ])
             ->assertRedirect();
 
         $appointment->refresh();
-        $this->assertSame('Pont 6', $appointment->bay_name);
+        $this->assertSame('Piste 6', $appointment->bay_name);
         $this->assertSame($mechanic->id, $appointment->assigned_mechanic_id);
         $this->assertNotNull($appointment->mechanic_notified_at);
         $this->assertNull($appointment->mechanic_acknowledged_at);
-        Http::assertSent(fn ($req) => str_contains((string) ($req['message'] ?? ''), 'Pont 6'));
+        Http::assertSent(fn ($req) => str_contains((string) ($req['message'] ?? ''), 'Piste 6'));
 
         // 3. Le mécanicien voit son alerte sur live-badges et son poste sur /tableau-de-bord
         $this->actingAs($mechanic, 'web')
@@ -138,7 +138,7 @@ class WorkshopPlanningBayTrackingTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('mechanicWorkspace.unacknowledgedCount', 1)
-                ->where('mechanicWorkspace.appointments.0.bay_name', 'Pont 6')
+                ->where('mechanicWorkspace.appointments.0.bay_name', 'Piste 6')
             );
 
         // 4. Le mécanicien démarre sur le pont avec une note -> visible par le propriétaire en direct
@@ -158,7 +158,7 @@ class WorkshopPlanningBayTrackingTest extends TestCase
             ->get("{$baseUrl}/planning-atelier")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->where('liveTracker.0.bay_name', 'Pont 6')
+                ->where('liveTracker.0.bay_name', 'Piste 6')
                 ->where('liveTracker.0.workshop_status', 'sur_pont')
                 ->where('liveTracker.0.mechanic_note', 'Vidange et contrôle freinage démarrés')
                 ->where('liveTracker.0.acknowledged', true)

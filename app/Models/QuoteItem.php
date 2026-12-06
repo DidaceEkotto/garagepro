@@ -17,6 +17,7 @@ class QuoteItem extends Model
         'type',
         'part_condition',
         'urgency',
+        'availability_status',
         'description',
         'quantity',
         'unit_price',

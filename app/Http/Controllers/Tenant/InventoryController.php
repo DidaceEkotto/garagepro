@@ -80,7 +80,7 @@ class InventoryController extends Controller
                 ->orderByDesc('id')
                 ->get(['id', 'order_number', 'vehicle_id', 'customer_id']),
             'mechanics' => Employee::where('is_active', true)->orderBy('full_name')->get(['id', 'full_name', 'role_title']),
-            'recentMovements' => StockMovement::with(['part', 'requestedBy'])->latest('id')->take(15)->get(),
+            'recentMovements' => StockMovement::with(['part', 'requestedBy', 'user:id,name'])->latest('id')->take(15)->get(),
         ]);
     }
 
@@ -166,11 +166,15 @@ class InventoryController extends Controller
     {
         $this->authorize('update', $part);
 
+        $isExternalSale = $request->boolean('external_sale');
+
         $validated = $request->validate([
             'repair_order_id' => ['nullable', 'integer', Rule::exists('repair_orders', 'id')->where('tenant_id', $part->tenant_id)],
             'order_number' => ['nullable', 'string', 'max:60'],
+            'external_sale' => ['nullable', 'boolean'],
+            'external_customer_name' => ['nullable', 'string', 'max:120'],
             'requested_by_employee_id' => [
-                Rule::requiredIf(! $request->filled('order_number') && ! $request->boolean('bill_to_order')),
+                Rule::requiredIf(! $isExternalSale && ! $request->filled('order_number') && ! $request->boolean('bill_to_order')),
                 'nullable',
                 'integer',
                 Rule::exists('employees', 'id')->where('tenant_id', $part->tenant_id),
@@ -179,6 +183,17 @@ class InventoryController extends Controller
             'from_reservation' => ['nullable', 'boolean'],
             'bill_to_order' => ['nullable', 'boolean'],
         ]);
+
+        if ($isExternalSale) {
+            $stockService->issueExternalSale(
+                $part,
+                (int) $validated['quantity'],
+                $request->user('web'),
+                $validated['external_customer_name'] ?? null
+            );
+
+            return back()->with('success', "Vente comptoir enregistrée : « {$part->name} » (×{$validated['quantity']}).");
+        }
 
         $order = null;
         if (! empty($validated['repair_order_id'])) {

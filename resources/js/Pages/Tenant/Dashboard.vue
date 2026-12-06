@@ -398,11 +398,11 @@ const statusColors = [
             </div>
         </div>
 
-        <!-- Suivi en direct des mécaniciens sur pont (Propriétaire / Responsable) -->
+        <!-- Suivi en direct des mécaniciens sur piste (Propriétaire / Responsable) -->
         <div v-if="workshopLiveTracker && workshopLiveTracker.length" class="card border-0 shadow-sm rounded-4 mb-4 p-3">
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <div class="fw-bold small text-dark">
-                    <i class="bi bi-activity text-success me-2"></i>Suivi en direct de l'atelier (Ponts &amp; Mécaniciens)
+                    <i class="bi bi-activity text-success me-2"></i>Suivi en direct de l'atelier (Pistes &amp; Mécaniciens)
                 </div>
                 <Link href="/planning-atelier" class="btn btn-outline-primary btn-sm rounded-pill px-3">Ouvrir le planning</Link>
             </div>
@@ -434,7 +434,7 @@ const statusColors = [
                         </div>
                         <div class="h5 fw-bold text-success mb-1">{{ fmt(kpis?.monthRevenue) }}</div>
                         <Link href="/rapports#ca-extraction" class="small text-decoration-none fw-semibold">
-                            Extraire CA par période / client <i class="bi bi-arrow-right"></i>
+                            Extraire CA <i class="bi bi-arrow-right"></i>
                         </Link>
                     </div>
                 </div>
@@ -446,21 +446,23 @@ const statusColors = [
                             <span class="small text-muted">OR en cours</span>
                             <i class="bi bi-wrench-adjustable text-primary fs-5"></i>
                         </div>
-                        <div class="h5 fw-bold mb-0">{{ kpis?.activeOrdersCount ?? 0 }}</div>
-                        <div class="small text-muted">{{ kpis?.receptionsMonth ?? 0 }} véhicule(s) reçu(s) ce mois</div>
+                        <div class="h5 fw-bold mb-1">{{ kpis?.activeOrdersCount ?? 0 }}</div>
+                        <Link href="/ordres-reparation" class="small text-decoration-none fw-semibold">
+                            Voir les OR <i class="bi bi-arrow-right"></i>
+                        </Link>
                     </div>
                 </div>
             </div>
-            <div v-if="canViewFinancials" class="col-sm-6 col-xl-3">
-                <div class="card border-0 shadow-sm h-100">
+            <div class="col-sm-6 col-xl-3">
+                <div class="card border-0 shadow-sm h-100 border-start border-warning border-4">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="small text-muted">Balance âgée / Impayés</span>
-                            <i class="bi bi-journal-text text-danger fs-5"></i>
+                            <span class="small text-muted">OR clôturés non facturés</span>
+                            <i class="bi bi-exclamation-circle text-warning fs-5"></i>
                         </div>
-                        <div class="h5 fw-bold text-danger mb-1">{{ fmt(kpis?.unpaidTotal) }}</div>
-                        <Link href="/rapports#balance-agee" class="small text-decoration-none fw-semibold">
-                            Voir la balance âgée <i class="bi bi-arrow-right"></i>
+                        <div class="h5 fw-bold text-warning-emphasis mb-1">{{ kpis?.closedUnbilledCount ?? 0 }}</div>
+                        <Link href="/ordres-reparation?status=cloture" class="small text-decoration-none fw-semibold text-warning-emphasis">
+                            Contrôler &amp; facturer <i class="bi bi-arrow-right"></i>
                         </Link>
                     </div>
                 </div>
@@ -469,13 +471,13 @@ const statusColors = [
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="small text-muted">Stock / Inventaire</span>
-                            <i class="bi bi-box-seam text-warning fs-5"></i>
+                            <span class="small text-muted">Pièces / Stock</span>
+                            <i class="bi bi-box-seam text-info fs-5"></i>
                         </div>
-                        <div class="h5 fw-bold mb-0">{{ kpis?.lowStockCount ?? 0 }} article(s) à réapprovisionner</div>
-                        <div class="small text-muted">
-                            <Link href="/stock" class="text-decoration-none fw-semibold">Ouvrir l'inventaire</Link> · {{ kpis?.customersCount ?? 0 }} client(s)
-                        </div>
+                        <div class="h5 fw-bold mb-1">{{ kpis?.lowStockCount ?? 0 }} alerte(s)</div>
+                        <Link href="/stock" class="small text-decoration-none fw-semibold">
+                            Ouvrir le stock <i class="bi bi-arrow-right"></i>
+                        </Link>
                     </div>
                 </div>
             </div>

@@ -9,8 +9,10 @@ use App\Models\Vehicle;
 use App\Models\VehicleInspection;
 use App\Services\GreenApiService;
 use App\Services\TenantContext;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -64,7 +66,7 @@ class InspectionController extends Controller
 
         $validated = $request->validate([
             'agency_id' => ['nullable', 'integer', Rule::exists('agencies', 'id')->where('tenant_id', $tenantId)],
-            'vehicle_id' => ['required', 'integer', Rule::exists('vehicles', 'id')->where('tenant_id', $tenantId)],
+            'vehicle_id' => ['nullable', 'required_without:repair_order_id', 'integer', Rule::exists('vehicles', 'id')->where('tenant_id', $tenantId)],
             'repair_order_id' => ['nullable', 'integer', Rule::exists('repair_orders', 'id')->where('tenant_id', $tenantId)],
             'checklist' => ['required', 'array', 'min:1'],
             'checklist.*.category' => ['required', 'string', 'max:80'],
@@ -76,7 +78,11 @@ class InspectionController extends Controller
             'photos.*' => ['image', 'max:5120'],
         ]);
 
-        $vehicle = Vehicle::findOrFail($validated['vehicle_id']);
+        $order = ! empty($validated['repair_order_id']) ? RepairOrder::find($validated['repair_order_id']) : null;
+        $vehicleId = $validated['vehicle_id'] ?? $order?->vehicle_id;
+        $vehicle = $vehicleId ? Vehicle::find($vehicleId) : null;
+        $customerId = $vehicle?->customer_id ?? $order?->customer_id;
+
         $photoPaths = [];
         if ($request->hasFile('photos')) {
             foreach ($request->file('photos') as $file) {
@@ -86,10 +92,10 @@ class InspectionController extends Controller
 
         VehicleInspection::create([
             'tenant_id' => $tenantId,
-            'agency_id' => $validated['agency_id'] ?? Agency::where('is_active', true)->value('id'),
-            'repair_order_id' => $validated['repair_order_id'] ?? null,
-            'vehicle_id' => $vehicle->id,
-            'customer_id' => $vehicle->customer_id,
+            'agency_id' => $validated['agency_id'] ?? $order?->agency_id ?? Agency::where('is_active', true)->value('id'),
+            'repair_order_id' => $order?->id,
+            'vehicle_id' => $vehicle?->id,
+            'customer_id' => $customerId,
             'inspector_id' => $request->user('web')?->id,
             'checklist' => $validated['checklist'],
             'photos' => $photoPaths,
@@ -97,6 +103,18 @@ class InspectionController extends Controller
         ]);
 
         return back()->with('success', 'Inspection visuelle enregistrée avec succès.');
+    }
+
+    public function pdf(VehicleInspection $inspection, TenantContext $tenantContext): HttpResponse
+    {
+        $inspection->loadMissing(['vehicle', 'customer', 'repairOrder', 'inspector', 'agency']);
+
+        $pdf = Pdf::loadView('pdf.inspection', [
+            'inspection' => $inspection,
+            'tenant' => $tenantContext->getTenant(),
+        ]);
+
+        return $pdf->download("inspection-{$inspection->id}.pdf");
     }
 
     public function sendWhatsapp(VehicleInspection $inspection, GreenApiService $greenApi, TenantContext $tenantContext): RedirectResponse

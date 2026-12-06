@@ -369,6 +369,22 @@ class PlatformDashboard extends Component
         $this->feedbackMessage = "Établissement « {$tenant->name} » réactivé.";
     }
 
+    public function toggleFleetsModule(int $tenantId): void
+    {
+        $this->authorizeSection('tenants');
+
+        $tenant = Tenant::findOrFail($tenantId);
+        $settings = $tenant->settings ?? [];
+        $enabled = ! (bool) ($settings['show_fleets_module'] ?? false);
+        $settings['show_fleets_module'] = $enabled;
+        $tenant->update(['settings' => $settings]);
+
+        AuditLog::record('admin.tenant_fleets_toggled', subject: $tenant, actor: Auth::guard('admin')->user(), tenantId: $tenant->id, metadata: ['enabled' => $enabled]);
+        $this->feedbackMessage = $enabled
+            ? "Module « Flottes B2B » activé pour « {$tenant->name} »."
+            : "Module « Flottes B2B » masqué pour « {$tenant->name} ».";
+    }
+
     public function extendTrial(int $tenantId, int $days = 7): void
     {
         $this->authorizeSection('tenants');

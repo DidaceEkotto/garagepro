@@ -13,13 +13,16 @@ const props = defineProps({
 const { locale, supportedLocales } = useI18n();
 
 const currentLocale = computed(() => {
-    return (
-        supportedLocales.value.find((item) => item.code === locale.value) || {
-            code: 'fr',
-            label: 'Français',
-            flag: '🇫🇷',
-        }
-    );
+    const found = supportedLocales.value.find((item) => item.code === locale.value) || {
+        code: 'fr',
+        label: 'Français',
+        flag: '🇫🇷',
+    };
+    return {
+        ...found,
+        buttonFlag: found.code === 'fr' ? '🇨🇲' : found.flag,
+        buttonLabel: 'Langue',
+    };
 });
 
 function selectLocale(code) {
@@ -37,8 +40,8 @@ function selectLocale(code) {
             data-bs-toggle="dropdown"
             aria-expanded="false"
         >
-            <span class="fs-6 lh-1">{{ currentLocale.flag }}</span>
-            <span class="fw-medium small">{{ currentLocale.label }}</span>
+            <span class="fs-6 lh-1">{{ currentLocale.buttonFlag }}</span>
+            <span class="fw-medium small">{{ currentLocale.buttonLabel }}</span>
         </button>
         <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 p-1" style="min-width: 170px; z-index: 1040;">
             <li v-for="item in supportedLocales" :key="item.code">

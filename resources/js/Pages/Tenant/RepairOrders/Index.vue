@@ -1,12 +1,16 @@
 <script setup>
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
+import { useConfirm } from '@/composables/useConfirm';
 import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps({
     repairOrders: Object,
+    statusFilter: { type: String, default: '' },
+    closedUnbilledCount: { type: Number, default: 0 },
+    vatRate: { type: Number, default: 0 },
     agencies: Array,
     customers: Array,
     vehicles: Array,
@@ -14,6 +18,9 @@ const props = defineProps({
     requireReceptionBeforeOr: { type: Boolean, default: false },
     mechanics: Array,
 });
+
+const { askConfirm } = useConfirm();
+const previewOrder = ref(null);
 
 const selectedOrderId = ref(null);
 const activeTab = usePersistentTab('tab', 'parts_labor', ['parts_labor', 'diagnostic', 'task']);
@@ -186,6 +193,104 @@ function removeLaborLine(index) {
     });
 }
 
+const tstForm = useForm({
+    description: '',
+    subcontractor_name: '',
+    amount: 0,
+});
+
+function submitTstLine() {
+    if (!selectedOrderId.value) return;
+    tstForm.post(`/ordres-reparation/${selectedOrderId.value}/tst`, {
+        preserveScroll: true,
+        onSuccess: () => tstForm.reset('description', 'subcontractor_name', 'amount'),
+    });
+}
+
+function removeTstLine(index) {
+    if (!selectedOrderId.value) return;
+    router.delete(`/ordres-reparation/${selectedOrderId.value}/tst/${index}`, {
+        preserveScroll: true,
+    });
+}
+
+function activeInvoice(order) {
+    return (order?.invoices ?? []).find((i) => i.type === 'facture' && i.status !== 'annulee') ?? null;
+}
+
+function hasActiveInvoice(order) {
+    return Boolean(activeInvoice(order));
+}
+
+function isOrderLocked(order) {
+    return order?.status === 'cloture' || hasActiveInvoice(order);
+}
+
+function partsTotal(order) {
+    return (order?.stock_movements ?? []).reduce(
+        (acc, mv) => acc + Math.abs(Number(mv.quantity || 0)) * Number(mv.part?.selling_price || 0),
+        0
+    );
+}
+
+function laborTotal(order) {
+    return (order?.labor_lines ?? []).reduce(
+        (acc, l) => acc + Number(l.quantity || 1) * Number(l.unit_price || 0),
+        0
+    );
+}
+
+function pfAmount(order) {
+    return Math.round(laborTotal(order) * 0.1);
+}
+
+function tstTotal(order) {
+    return (order?.tst_lines ?? []).reduce((acc, t) => acc + Number(t.amount || 0), 0);
+}
+
+function orderPreviewTotals(order) {
+    const ht = partsTotal(order) + tstTotal(order) + laborTotal(order) + pfAmount(order);
+    const discount = Number(order?.discount_amount || 0);
+    const netHt = Math.max(0, ht - discount);
+    const vat = Math.round((netHt * Number(props.vatRate || 0)) / 100);
+    return { ht, discount, netHt, vat, ttc: netHt + vat };
+}
+
+function fmtMoney(val) {
+    return new Intl.NumberFormat('fr-FR').format(Math.round(Number(val || 0))) + ' FCFA';
+}
+
+function filterByStatus(status) {
+    router.get('/ordres-reparation', status ? { status } : {}, { preserveState: true, preserveScroll: true });
+}
+
+function openPreviewModal(order) {
+    previewOrder.value = order;
+    nextTick(() => {
+        window.bootstrap?.Modal.getOrCreateInstance(document.getElementById('modalInvoicePreview'))?.show();
+    });
+}
+
+function closeOrderAction(order) {
+    askConfirm({
+        title: `Clôturer l'OR ${order.order_number}`,
+        message: 'Confirmez-vous la clôture de cet Ordre de Réparation ? Vous pourrez ensuite prévisualiser la facture ou le remettre en cours en cas d\'erreur avant facturation.',
+        confirmLabel: 'Clôturer l\'OR',
+        confirmClass: 'btn-warning',
+        onConfirm: () => router.post(`/ordres-reparation/${order.id}/cloturer`, {}, { preserveScroll: true }),
+    });
+}
+
+function reopenOrderAction(order) {
+    askConfirm({
+        title: `Remettre en cours (${order.order_number})`,
+        message: 'Voulez-vous rouvrir cet OR pour corriger des pièces, la main-d\'œuvre ou les TST ?',
+        confirmLabel: 'Remettre en cours',
+        confirmClass: 'btn-primary',
+        onConfirm: () => router.post(`/ordres-reparation/${order.id}/reouvrir`, {}, { preserveScroll: true }),
+    });
+}
+
 function submitDiagnostic() {
     if (!selectedOrderId.value) return;
     const codes = diagForm.fault_codes_text.split(',').map((c) => c.trim()).filter(Boolean);
@@ -209,13 +314,48 @@ function submitTask() {
 <template>
     <Head title="Ordres de réparation" />
     <TenantLayout>
-        <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
                 <h1 class="h4 fw-bold mb-0">Ordres de réparation (OR)</h1>
-                <p class="text-muted small mb-0">Création d'OR, diagnostic avec codes défauts et planification des tâches/ponts</p>
+                <p class="text-muted small mb-0">Création d'OR, pièces, main-d'œuvre, PF 10%, TST, clôture et prévisualisation avant facturation</p>
             </div>
             <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalAddOrder">
                 <i class="bi bi-plus-circle me-1"></i>Nouvel OR
+            </button>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button
+                type="button"
+                class="btn btn-sm"
+                :class="!statusFilter ? 'btn-dark' : 'btn-outline-secondary'"
+                @click="filterByStatus('')"
+            >
+                Tous les OR
+            </button>
+            <button
+                type="button"
+                class="btn btn-sm"
+                :class="statusFilter === 'cloture' ? 'btn-warning fw-bold' : 'btn-outline-warning text-dark'"
+                @click="filterByStatus('cloture')"
+            >
+                <i class="bi bi-exclamation-circle me-1"></i>OR clôturés non facturés ({{ closedUnbilledCount }})
+            </button>
+            <button
+                type="button"
+                class="btn btn-sm"
+                :class="statusFilter === 'en_cours' ? 'btn-primary' : 'btn-outline-primary'"
+                @click="filterByStatus('en_cours')"
+            >
+                En cours
+            </button>
+            <button
+                type="button"
+                class="btn btn-sm"
+                :class="statusFilter === 'en_attente' ? 'btn-secondary' : 'btn-outline-secondary'"
+                @click="filterByStatus('en_attente')"
+            >
+                En attente
             </button>
         </div>
 
@@ -247,9 +387,50 @@ function submitTask() {
                                     </div>
                                 </td>
                                 <td>{{ o.mechanic?.name ?? 'Non affecté' }}</td>
-                                <td><span class="badge bg-primary">{{ o.status }}</span></td>
+                                <td>
+                                    <span class="badge" :class="o.status === 'cloture' ? 'bg-warning text-dark' : (hasActiveInvoice(o) ? 'bg-success' : 'bg-primary')">
+                                        {{ o.status === 'cloture' ? 'Clôturé (non facturé)' : o.status }}
+                                    </span>
+                                    <div v-if="activeInvoice(o)" class="small text-success fw-semibold mt-1">
+                                        <i class="bi bi-lock-fill me-1"></i>{{ activeInvoice(o).invoice_number }}
+                                    </div>
+                                </td>
                                 <td class="text-end">
-                                    <div class="d-inline-flex gap-1">
+                                    <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                        <button
+                                            type="button"
+                                            class="btn btn-outline-dark btn-sm"
+                                            title="Aperçu de la facture"
+                                            @click="openPreviewModal(o)"
+                                        >
+                                            <i class="bi bi-file-earmark-text me-1"></i>Aperçu
+                                        </button>
+                                        <button
+                                            v-if="!isOrderLocked(o)"
+                                            type="button"
+                                            class="btn btn-outline-warning btn-sm text-dark"
+                                            title="Clôturer l'OR avant facturation"
+                                            @click="closeOrderAction(o)"
+                                        >
+                                            <i class="bi bi-check2-square me-1"></i>Clôturer
+                                        </button>
+                                        <button
+                                            v-if="o.status === 'cloture' && !hasActiveInvoice(o)"
+                                            type="button"
+                                            class="btn btn-outline-secondary btn-sm"
+                                            title="Remettre en cours pour corriger"
+                                            @click="reopenOrderAction(o)"
+                                        >
+                                            <i class="bi bi-arrow-counterclockwise me-1"></i>Remettre en cours
+                                        </button>
+                                        <Link
+                                            v-if="!hasActiveInvoice(o)"
+                                            :href="`/factures?repair_order_id=${o.id}`"
+                                            class="btn btn-success btn-sm"
+                                            title="Facturer cet OR"
+                                        >
+                                            <i class="bi bi-receipt me-1"></i>Facturer
+                                        </Link>
                                         <Link
                                             :href="`/assistant-ia?repair_order=${o.id}`"
                                             class="btn btn-outline-primary btn-sm"
@@ -348,7 +529,7 @@ function submitTask() {
                     </div>
 
                     <div>
-                        <h3 class="h6 fw-bold mb-2"><i class="bi bi-tools text-primary me-1"></i>Main-d'œuvre (saisie manuelle)</h3>
+                        <h3 class="h6 fw-bold mb-2"><i class="bi bi-tools text-primary me-1"></i>Main-d'œuvre &amp; Petite Fourniture (PF 10%)</h3>
                         <div v-if="selectedOrder.labor_lines?.length" class="table-responsive border rounded mb-3">
                             <table class="table table-sm mb-0 align-middle">
                                 <thead class="table-light">
@@ -367,13 +548,20 @@ function submitTask() {
                                         <td class="text-end">{{ new Intl.NumberFormat('fr-FR').format(line.unit_price) }} FCFA</td>
                                         <td class="text-end fw-semibold">{{ new Intl.NumberFormat('fr-FR').format(line.quantity * line.unit_price) }} FCFA</td>
                                         <td class="text-end">
-                                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" @click="removeLaborLine(lIdx)">&times;</button>
+                                            <button v-if="!isOrderLocked(selectedOrder)" type="button" class="btn btn-outline-danger btn-sm py-0 px-2" @click="removeLaborLine(lIdx)">&times;</button>
                                         </td>
+                                    </tr>
+                                    <tr class="table-info">
+                                        <td class="fw-bold">PF (Petite Fourniture — 10% de la Main-d'œuvre)</td>
+                                        <td class="text-center">1</td>
+                                        <td class="text-end">{{ fmtMoney(pfAmount(selectedOrder)) }}</td>
+                                        <td class="text-end fw-bold">{{ fmtMoney(pfAmount(selectedOrder)) }}</td>
+                                        <td class="text-end small text-muted">Auto</td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
-                        <form class="row g-2 align-items-end border rounded p-3 bg-light" @submit.prevent="submitLaborLine">
+                        <form v-if="!isOrderLocked(selectedOrder)" class="row g-2 align-items-end border rounded p-3 bg-light mb-4" @submit.prevent="submitLaborLine">
                             <div class="col-md-5">
                                 <label class="form-label small mb-1">Désignation main-d'œuvre <span class="text-danger">*</span></label>
                                 <input v-model="laborForm.description" type="text" class="form-control form-control-sm" placeholder="Ex: Remplacement alternateur / Vidange" required />
@@ -389,6 +577,49 @@ function submitTask() {
                             <div class="col-md-2">
                                 <button type="submit" class="btn btn-primary btn-sm w-100" :disabled="laborForm.processing">
                                     + Ajouter
+                                </button>
+                            </div>
+                        </form>
+
+                        <h3 class="h6 fw-bold mb-2"><i class="bi bi-briefcase text-primary me-1"></i>TST — Travaux Sous-Traités (Forfait)</h3>
+                        <div v-if="selectedOrder.tst_lines?.length" class="table-responsive border rounded mb-3">
+                            <table class="table table-sm mb-0 align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Désignation TST</th>
+                                        <th>Sous-traitant</th>
+                                        <th class="text-end">Montant forfaitaire</th>
+                                        <th class="text-end">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="(tst, tIdx) in selectedOrder.tst_lines" :key="`tst-${tIdx}`">
+                                        <td class="fw-semibold">{{ tst.description }}</td>
+                                        <td class="text-muted">{{ tst.subcontractor_name || '—' }}</td>
+                                        <td class="text-end fw-semibold">{{ fmtMoney(tst.amount) }}</td>
+                                        <td class="text-end">
+                                            <button v-if="!isOrderLocked(selectedOrder)" type="button" class="btn btn-outline-danger btn-sm py-0 px-2" @click="removeTstLine(tIdx)">&times;</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <form v-if="!isOrderLocked(selectedOrder)" class="row g-2 align-items-end border rounded p-3 bg-light" @submit.prevent="submitTstLine">
+                            <div class="col-md-5">
+                                <label class="form-label small mb-1">Libellé du travail sous-traité <span class="text-danger">*</span></label>
+                                <input v-model="tstForm.description" type="text" class="form-control form-control-sm" placeholder="Ex: Réparation radiateur / Rectification culasse" required />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small mb-1">Prestataire (optionnel)</label>
+                                <input v-model="tstForm.subcontractor_name" type="text" class="form-control form-control-sm" placeholder="Nom atelier externe" />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small mb-1">Montant (FCFA)</label>
+                                <input v-model.number="tstForm.amount" type="number" min="0" class="form-control form-control-sm" required />
+                            </div>
+                            <div class="col-md-2">
+                                <button type="submit" class="btn btn-outline-primary btn-sm w-100" :disabled="tstForm.processing">
+                                    + Ajouter TST
                                 </button>
                             </div>
                         </form>
@@ -564,6 +795,102 @@ function submitTask() {
                     <button type="submit" class="btn btn-primary px-4" :disabled="createForm.processing">Ouvrir l'OR</button>
                 </div>
             </form>
+        </StaticModal>
+
+        <!-- Aperçu avant facturation -->
+        <StaticModal id="modalInvoicePreview" :title="previewOrder ? `Aperçu Facture — ${previewOrder.order_number}` : 'Aperçu Facture'" size="modal-lg">
+            <div v-if="previewOrder">
+                <div class="border rounded p-3 bg-light mb-3 small">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <div><strong>DOIT :</strong> {{ previewOrder.customer?.name }}</div>
+                            <div><strong>Tél :</strong> {{ previewOrder.customer?.phone || '—' }}</div>
+                            <div><strong>Agence :</strong> {{ previewOrder.agency?.name }} <span v-if="previewOrder.agency?.code">({{ previewOrder.agency.code }})</span></div>
+                        </div>
+                        <div class="col-md-6">
+                            <div><strong>Désignation / Marque :</strong> {{ previewOrder.vehicle?.brand || '—' }} {{ previewOrder.vehicle?.model || '' }}</div>
+                            <div><strong>Immatriculation :</strong> {{ previewOrder.vehicle?.license_plate || '—' }}</div>
+                            <div><strong>Châssis (VIN) :</strong> {{ previewOrder.vehicle?.vin || '—' }}</div>
+                            <div><strong>Kilométrage :</strong> {{ previewOrder.vehicle?.mileage ? `${previewOrder.vehicle.mileage} km` : '—' }}</div>
+                        </div>
+                    </div>
+                    <div v-if="previewOrder.customer_complaint" class="mt-2 pt-2 border-top">
+                        <strong>LIBELLÉ :</strong> {{ previewOrder.customer_complaint }}
+                    </div>
+                </div>
+
+                <div class="table-responsive border rounded mb-3">
+                    <table class="table table-sm mb-0 align-middle small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>N°</th>
+                                <th>DÉSIGNATION</th>
+                                <th class="text-center">QTÉ</th>
+                                <th class="text-end">P.U</th>
+                                <th class="text-end">TOTAL</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="(mv, i) in (previewOrder.stock_movements ?? [])" :key="`p-${i}`">
+                                <td>P{{ i + 1 }}</td>
+                                <td>{{ mv.part?.name ?? 'Pièce' }}</td>
+                                <td class="text-center">{{ Math.abs(mv.quantity || 1) }}</td>
+                                <td class="text-end">{{ fmtMoney(mv.part?.selling_price ?? 0) }}</td>
+                                <td class="text-end fw-semibold">{{ fmtMoney(Math.abs(mv.quantity || 1) * (mv.part?.selling_price ?? 0)) }}</td>
+                            </tr>
+                            <tr v-for="(tst, i) in (previewOrder.tst_lines ?? [])" :key="`t-${i}`">
+                                <td>TST{{ i + 1 }}</td>
+                                <td>{{ tst.description }} <span v-if="tst.subcontractor_name" class="text-muted">({{ tst.subcontractor_name }})</span></td>
+                                <td class="text-center">1</td>
+                                <td class="text-end">{{ fmtMoney(tst.amount) }}</td>
+                                <td class="text-end fw-semibold">{{ fmtMoney(tst.amount) }}</td>
+                            </tr>
+                            <tr v-for="(lab, i) in (previewOrder.labor_lines ?? [])" :key="`l-${i}`">
+                                <td>MO{{ i + 1 }}</td>
+                                <td>{{ lab.description }}</td>
+                                <td class="text-center">{{ lab.quantity }}</td>
+                                <td class="text-end">{{ fmtMoney(lab.unit_price) }}</td>
+                                <td class="text-end fw-semibold">{{ fmtMoney(lab.quantity * lab.unit_price) }}</td>
+                            </tr>
+                            <tr v-if="pfAmount(previewOrder) > 0" class="table-info">
+                                <td>PF</td>
+                                <td class="fw-bold">PF (Petite Fourniture — 10% M.O.)</td>
+                                <td class="text-center">1</td>
+                                <td class="text-end">{{ fmtMoney(pfAmount(previewOrder)) }}</td>
+                                <td class="text-end fw-bold">{{ fmtMoney(pfAmount(previewOrder)) }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="text-end small mb-3">
+                    <div><strong>MONTANT TOTAL HORS TAXES :</strong> {{ fmtMoney(orderPreviewTotals(previewOrder).ht) }}</div>
+                    <div v-if="orderPreviewTotals(previewOrder).discount > 0"><strong>REMISE :</strong> -{{ fmtMoney(orderPreviewTotals(previewOrder).discount) }}</div>
+                    <div><strong>TVA ({{ vatRate }}%) :</strong> {{ fmtMoney(orderPreviewTotals(previewOrder).vat) }}</div>
+                    <div class="fs-6 fw-bold text-primary mt-1">TOTAL TTC : {{ fmtMoney(orderPreviewTotals(previewOrder).ttc) }}</div>
+                </div>
+
+                <div class="d-flex justify-content-end gap-2">
+                    <button
+                        v-if="previewOrder.status === 'cloture' && !hasActiveInvoice(previewOrder)"
+                        type="button"
+                        class="btn btn-outline-warning text-dark"
+                        data-bs-dismiss="modal"
+                        @click="reopenOrderAction(previewOrder)"
+                    >
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Erreur détectée — Remettre en cours
+                    </button>
+                    <Link
+                        v-if="!hasActiveInvoice(previewOrder)"
+                        :href="`/factures?repair_order_id=${previewOrder.id}`"
+                        class="btn btn-success"
+                        data-bs-dismiss="modal"
+                    >
+                        <i class="bi bi-receipt me-1"></i>Passer à la facturation
+                    </Link>
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fermer</button>
+                </div>
+            </div>
         </StaticModal>
     </TenantLayout>
 </template>

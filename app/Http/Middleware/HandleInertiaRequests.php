@@ -218,6 +218,7 @@ class HandleInertiaRequests extends Middleware
                 'showInsuranceModule' => array_key_exists('show_insurance_module', $tenant->settings ?? [])
                     ? (bool) $tenant->settings['show_insurance_module']
                     : true,
+                'showFleetsModule' => (bool) ($tenant->settings['show_fleets_module'] ?? false),
             ] : null,
             'payrollAlert' => $payrollAlert,
             'affiliateAlert' => $affiliateAlert,

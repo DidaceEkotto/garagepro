@@ -75,6 +75,9 @@ class CustomerController extends Controller
                         ->orWhere('phone', 'like', "%{$search}%")
                         ->orWhereHas('vehicles', function ($vq) use ($search): void {
                             $vq->where('license_plate', 'like', "%{$search}%");
+                        })
+                        ->orWhereHas('repairOrders', function ($oq) use ($search): void {
+                            $oq->where('order_number', 'like', "%{$search}%");
                         });
                 });
             })
@@ -150,7 +153,7 @@ class CustomerController extends Controller
             'email' => ['nullable', 'email', 'max:150'],
             'address' => ['nullable', 'string', 'max:255'],
             'city' => ['nullable', 'string', 'max:100'],
-            'type' => ['required', Rule::in(['particulier', 'entreprise', 'flotte'])],
+            'type' => ['required', Rule::in(['particulier', 'entreprise', 'flotte', 'assurance'])],
             'company_name' => ['nullable', 'string', 'max:150'],
             'tax_id' => ['nullable', 'string', 'max:80'],
             'credit_limit' => ['nullable', 'integer', 'min:0'],

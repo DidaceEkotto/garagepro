@@ -73,13 +73,14 @@ class InvoiceController extends Controller
 
         $validated = $request->validate([
             'type' => ['nullable', Rule::in([Invoice::TYPE_INVOICE, Invoice::TYPE_PROFORMA])],
+            'label' => ['nullable', 'string', 'max:2000'],
             'billing_code' => ['nullable', 'string', 'max:40'],
             'payer_customer_id' => ['nullable', 'integer', Rule::exists('customers', 'id')->where('tenant_id', $tenantContext->id())],
             'deposit_deducted' => ['nullable', 'integer', 'min:0'],
             'discount_amount' => ['nullable', 'integer', 'min:0'],
             'is_deferred_monthly' => ['nullable', 'boolean'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance'])],
+            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance', 'petite_fourniture'])],
             'items.*.description' => ['required', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['required', 'integer', 'min:0'],
@@ -128,6 +129,7 @@ class InvoiceController extends Controller
                 'vehicle_id' => $repairOrder->vehicle_id,
                 'repair_order_id' => $repairOrder->id,
                 'invoice_number' => $sequences->nextInvoiceNumber($tenant->id, $type),
+                'label' => $validated['label'] ?? $repairOrder->customer_complaint,
                 'type' => $type,
                 'status' => Invoice::STATUS_ISSUED,
                 'is_deferred_monthly' => (bool) ($validated['is_deferred_monthly'] ?? false),
@@ -154,6 +156,10 @@ class InvoiceController extends Controller
                 ]);
             }
 
+            if ($type === Invoice::TYPE_INVOICE && $repairOrder->status === RepairOrder::STATUS_CLOSED) {
+                $repairOrder->update(['status' => RepairOrder::STATUS_DELIVERED]);
+            }
+
             return $invoice;
         });
 
@@ -174,17 +180,32 @@ class InvoiceController extends Controller
     ): RedirectResponse {
         $this->authorize('create', Invoice::class);
 
-        $tenant = $tenantContext->getTenant();
+        $user = $request->user('web');
+        if (! $user || (! $user->isAccountOwner() && ! $user->hasAnyRole(['comptable', 'gerant']))) {
+            return back()->with('error', 'Seul le service comptable ou le gérant peut émettre un avoir sur une facture validée.');
+        }
 
-        $creditNote = DB::transaction(function () use ($invoice, $tenant, $sequences) {
+        $validated = $request->validate([
+            'credit_note_reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ], [
+            'credit_note_reason.required' => 'Veuillez justifier le motif de l\'avoir comptable.',
+            'credit_note_reason.min' => 'Le motif de l\'avoir doit contenir au moins 5 caractères.',
+        ]);
+
+        $tenant = $tenantContext->getTenant();
+        $reason = trim($validated['credit_note_reason']);
+
+        $creditNote = DB::transaction(function () use ($invoice, $tenant, $sequences, $reason) {
             return Invoice::create([
                 'tenant_id' => $tenant->id,
                 'agency_id' => $invoice->agency_id,
                 'customer_id' => $invoice->customer_id,
+                'billing_code' => $invoice->billing_code,
                 'vehicle_id' => $invoice->vehicle_id,
                 'repair_order_id' => $invoice->repair_order_id,
                 'parent_invoice_id' => $invoice->id,
                 'invoice_number' => $sequences->nextInvoiceNumber($tenant->id, Invoice::TYPE_CREDIT_NOTE),
+                'label' => $invoice->label,
                 'type' => Invoice::TYPE_CREDIT_NOTE,
                 'status' => Invoice::STATUS_PAID,
                 'vat_rate' => $invoice->vat_rate,
@@ -195,7 +216,8 @@ class InvoiceController extends Controller
                 'total_ttc' => $invoice->total_ttc,
                 'paid_amount' => $invoice->total_ttc,
                 'issued_at' => now(),
-                'notes' => "Avoir sur facture {$invoice->invoice_number}",
+                'credit_note_reason' => $reason,
+                'notes' => "Avoir sur facture {$invoice->invoice_number} — Motif : {$reason}",
             ]);
         });
 

@@ -26,7 +26,7 @@ class StoreCustomerRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:150'],
             'address' => ['nullable', 'string', 'max:255'],
             'city' => ['nullable', 'string', 'max:100'],
-            'type' => ['required', Rule::in(['particulier', 'entreprise', 'flotte'])],
+            'type' => ['required', Rule::in(['particulier', 'entreprise', 'flotte', 'assurance'])],
             'company_name' => ['nullable', 'string', 'max:150'],
             'tax_id' => ['nullable', 'string', 'max:80'],
             'credit_limit' => ['nullable', 'integer', 'min:0'],

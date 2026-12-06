@@ -47,6 +47,7 @@ const quickBelongings = [
     'Triangle',
     'Gilet jaune',
     'Carte grise',
+    'Clé de roue',
     'Clé antivol',
     'Extincteur',
 ];
@@ -409,21 +410,21 @@ function submitReception() {
                         </div>
                     </div>
 
-                    <!-- Carte 3 : Notes complémentaires -->
+                    <!-- Carte 3 : Effet client / Plainte client -->
                     <div class="card border-0 shadow-sm rounded-4">
                         <div class="card-body p-4">
-                            <label class="form-label small fw-semibold">Observations / demandes particulières du client (facultatif)</label>
+                            <label class="form-label small fw-semibold">Effet client / Plainte client</label>
                             <textarea
                                 v-model="form.notes"
                                 rows="3"
                                 class="form-control"
-                                placeholder="Bruits signalés, voyants allumés au tableau de bord, consignes de restitution..."
+                                placeholder="Bruits signalés, voyants allumés au tableau de bord, plaintes du client..."
                             ></textarea>
                         </div>
                     </div>
                 </div>
 
-                <!-- COLONNE DROITE (5 cols) : Photos + Courtoisie + Signature client -->
+                <!-- COLONNE DROITE (5 cols) : Photos + Signature client -->
                 <div class="col-lg-5 d-flex flex-column gap-4">
                     <!-- Carte 4 : Photos du véhicule -->
                     <div class="card border-0 shadow-sm rounded-4">
@@ -446,48 +447,11 @@ function submitReception() {
                         </div>
                     </div>
 
-                    <!-- Carte 5 : Véhicule de courtoisie -->
-                    <div class="card border-0 shadow-sm rounded-4">
-                        <div class="card-header bg-white border-bottom py-3">
-                            <h2 class="h6 fw-bold mb-0">
-                                <span class="badge bg-primary rounded-circle me-2">4</span>Véhicule de courtoisie (facultatif)
-                            </h2>
-                        </div>
-                        <div class="card-body p-4">
-                            <div class="row g-3">
-                                <div class="col-12">
-                                    <label class="form-label small fw-semibold">Véhicule de remplacement prêté</label>
-                                    <select v-model="form.courtesy_vehicle_id" class="form-select">
-                                        <option value="">Aucun véhicule prêté</option>
-                                        <option v-for="cv in courtesyVehicles" :key="cv.id" :value="cv.id">
-                                            {{ cv.name }} ({{ cv.license_plate }})
-                                        </option>
-                                    </select>
-                                    <div class="form-text">Véhicule mis à disposition du client pendant l'immobilisation.</div>
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label small fw-semibold">Caution encaissée (FCFA)</label>
-                                    <input v-model.number="form.courtesy_deposit_amount" type="number" min="0" step="1000" class="form-control" />
-                                </div>
-                                <template v-if="form.courtesy_vehicle_id">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-semibold">Km départ prêt</label>
-                                        <input v-model.number="form.courtesy_departure_mileage" type="number" min="0" class="form-control form-control-sm" />
-                                    </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-semibold">Carburant départ (%)</label>
-                                        <input v-model.number="form.courtesy_departure_fuel" type="number" min="0" max="100" class="form-control form-control-sm" />
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Carte 6 : Signature numérique client (facultative) -->
+                    <!-- Carte 5 : Signature numérique client (facultative) -->
                     <div class="card border-0 shadow-sm rounded-4">
                         <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
                             <h2 class="h6 fw-bold mb-0">
-                                <span class="badge bg-primary rounded-circle me-2">5</span>Signature client (facultative)
+                                <span class="badge bg-primary rounded-circle me-2">4</span>Signature client (facultative)
                             </h2>
                             <button type="button" class="btn btn-link btn-sm text-decoration-none p-0 text-danger" @click="clearSig">
                                 <i class="bi bi-eraser me-1"></i>Effacer

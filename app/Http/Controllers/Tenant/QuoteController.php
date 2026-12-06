@@ -114,6 +114,7 @@ class QuoteController extends Controller
                 'vehicle_id' => $data['vehicle_id'],
                 'repair_order_id' => $data['repair_order_id'] ?? null,
                 'quote_number' => $sequences->nextQuoteNumber($tenant->id),
+                'label' => $data['label'] ?? null,
                 'version' => 1,
                 'status' => Quote::STATUS_SENT,
                 'sent_at' => now(),
@@ -132,6 +133,7 @@ class QuoteController extends Controller
                     'type' => $item['type'],
                     'part_condition' => $item['part_condition'] ?? null,
                     'urgency' => $item['urgency'],
+                    'availability_status' => $item['availability_status'] ?? 'D',
                     'description' => $item['description'],
                     'quantity' => $item['quantity'],
                     'unit_price' => $item['unit_price'],
@@ -174,13 +176,15 @@ class QuoteController extends Controller
         }
 
         $validated = $request->validate([
+            'label' => ['nullable', 'string', 'max:2000'],
             'discount_amount' => ['nullable', 'integer', 'min:0'],
             'deposit_required' => ['nullable', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance'])],
+            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance', 'petite_fourniture'])],
             'items.*.part_condition' => ['nullable', 'string', 'max:40'],
             'items.*.urgency' => ['required', Rule::in(['urgent', 'recommande', 'optionnel'])],
+            'items.*.availability_status' => ['nullable', Rule::in(['D', 'EC', 'T', 'N'])],
             'items.*.description' => ['required', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['required', 'integer', 'min:0'],
@@ -198,6 +202,7 @@ class QuoteController extends Controller
                     'type' => $item['type'],
                     'part_condition' => $item['part_condition'] ?? null,
                     'urgency' => $item['urgency'],
+                    'availability_status' => $item['availability_status'] ?? 'D',
                     'description' => $item['description'],
                     'quantity' => $item['quantity'],
                     'unit_price' => $item['unit_price'],
@@ -208,6 +213,7 @@ class QuoteController extends Controller
 
             $quote->update([
                 'version' => ((int) $quote->version) + 1,
+                'label' => $validated['label'] ?? $quote->label,
                 'status' => Quote::STATUS_SENT,
                 'sent_at' => now(),
                 'auto_reminded_at' => null,

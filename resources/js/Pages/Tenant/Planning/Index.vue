@@ -92,7 +92,7 @@ function updateRoBay(roId, bayName) {
 
 function workshopStatusMeta(status) {
     return {
-        sur_pont: { label: 'Sur le pont', cls: 'bg-success text-white' },
+        sur_pont: { label: 'Sur la piste', cls: 'bg-success text-white' },
         en_pause: { label: 'En pause', cls: 'bg-warning text-dark' },
         termine: { label: 'Terminé', cls: 'bg-secondary text-white' },
         planifie: { label: 'Planifié', cls: 'bg-light text-dark border' },
@@ -274,10 +274,10 @@ function refreshPlanning() {
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center border-bottom">
                 <div class="fw-bold small d-flex align-items-center gap-2">
                     <i class="bi bi-kanban text-primary"></i>
-                    <span>Grille hebdomadaire par pont / baie</span>
+                    <span>Grille hebdomadaire par piste / hangar</span>
                 </div>
                 <span class="text-muted" style="font-size: 0.78rem;">
-                    <i class="bi bi-hand-index-thumb me-1"></i>Cliquez sur un créneau pour modifier le pont ou le mécanicien
+                    <i class="bi bi-hand-index-thumb me-1"></i>Cliquez sur un créneau pour modifier la piste ou le technicien
                 </span>
             </div>
             <div class="table-responsive">
@@ -285,7 +285,7 @@ function refreshPlanning() {
                     <thead>
                         <tr>
                             <th class="bg-light text-uppercase text-muted small fw-bold py-2 px-2" style="width: 108px;">
-                                Pont
+                                Piste
                             </th>
                             <th
                                 v-for="day in weekDays"
@@ -368,8 +368,8 @@ function refreshPlanning() {
                             <th class="ps-3">N° OR</th>
                             <th>Client &amp; Véhicule</th>
                             <th>Statut</th>
-                            <th style="width: 180px;">Pont / Baie</th>
-                            <th class="pe-3" style="width: 230px;">Mécanicien affecté</th>
+                            <th style="width: 180px;">Piste / Hangar</th>
+                            <th class="pe-3" style="width: 230px;">Technicien affecté</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -424,7 +424,7 @@ function refreshPlanning() {
         </div>
 
         <!-- Assign Slot Modal -->
-        <StaticModal id="modalAssignSlot" title="Affecter un pont et un mécanicien">
+        <StaticModal id="modalAssignSlot" title="Affecter une piste et un technicien">
             <form v-if="editingAppointment" @submit.prevent="submitAssign">
                 <div class="p-3 rounded bg-light border mb-3 small">
                     <div class="fw-bold text-dark">{{ editingAppointment.customer?.name }}</div>
@@ -434,7 +434,7 @@ function refreshPlanning() {
                     </div>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label small fw-semibold">Pont / Baie</label>
+                    <label class="form-label small fw-semibold">Piste / Hangar</label>
                     <select v-model="assignForm.bay_name" class="form-select">
                         <option value="">-- Non affecté --</option>
                         <option v-for="b in bays" :key="b" :value="b">{{ b }}</option>

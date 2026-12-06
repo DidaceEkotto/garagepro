@@ -31,6 +31,7 @@ class Quote extends Model
         'repair_order_id',
         'parent_quote_id',
         'quote_number',
+        'label',
         'public_token',
         'version',
         'status',

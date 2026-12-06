@@ -1,6 +1,7 @@
 <script setup>
 import DatePickerInput from '@/Components/DatePickerInput.vue';
 import FileDropzone from '@/Components/FileDropzone.vue';
+import SearchableSelectAutocomplete from '@/Components/SearchableSelectAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TimePickerInput from '@/Components/TimePickerInput.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
@@ -18,8 +19,8 @@ const props = defineProps({
     bays: {
         type: Array,
         default: () => [
-            'Pont 1', 'Pont 2', 'Pont 3', 'Pont 4',
-            'Pont 5', 'Pont 6', 'Pont 7', 'Pont 8',
+            'Piste 1', 'Piste 2', 'Piste 3', 'Piste 4',
+            'Piste 5', 'Piste 6',
             'Zone Diagnostic 1', 'Zone Diagnostic 2', 'Zone Diagnostic 3',
         ],
     },
@@ -518,10 +519,15 @@ function linkStatusBadge(status) {
 
                 <div v-if="!isNewCustomer" class="mb-3">
                     <label class="form-label small">Client</label>
-                    <select v-model="form.customer_id" class="form-select" required>
-                        <option value="">-- Choisir un client --</option>
-                        <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }} ({{ c.phone }})</option>
-                    </select>
+                    <SearchableSelectAutocomplete
+                        v-model="form.customer_id"
+                        :options="customers"
+                        label-key="name"
+                        secondary-key="phone"
+                        placeholder="Commencer à saisir le nom du client..."
+                        empty-text="Aucun client trouvé."
+                        required
+                    />
                 </div>
 
                 <div v-else class="border rounded p-3 mb-3 bg-light">
@@ -586,16 +592,25 @@ function linkStatusBadge(status) {
                 <div class="row g-2 mb-3">
                     <div class="col-md-6">
                         <label class="form-label small">Agence</label>
-                        <select v-model="form.agency_id" class="form-select" required>
-                            <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
-                        </select>
+                        <SearchableSelectAutocomplete
+                            v-model="form.agency_id"
+                            :options="agencies"
+                            label-key="name"
+                            placeholder="Commencer à saisir l'agence..."
+                            empty-text="Aucune agence trouvée."
+                            :allow-empty="false"
+                            required
+                        />
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small">Véhicule</label>
-                        <select id="appointmentVehicleSelect" v-model="form.vehicle_id" class="form-select">
-                            <option value="">-- Optionnel --</option>
-                            <option v-for="v in filteredVehicles" :key="v.id" :value="v.id">{{ v.license_plate }}</option>
-                        </select>
+                        <SearchableSelectAutocomplete
+                            v-model="form.vehicle_id"
+                            :options="filteredVehicles"
+                            :format-option="(v) => [v.license_plate, v.brand, v.model].filter(Boolean).join(' — ')"
+                            placeholder="Rechercher un véhicule (optionnel)..."
+                            empty-text="Aucun véhicule trouvé."
+                        />
                     </div>
                 </div>
 
@@ -658,9 +673,15 @@ function linkStatusBadge(status) {
                 </p>
                 <div class="mb-3">
                     <label class="form-label small fw-semibold">Agence</label>
-                    <select v-model="linkForm.agency_id" class="form-select" required>
-                        <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
-                    </select>
+                    <SearchableSelectAutocomplete
+                        v-model="linkForm.agency_id"
+                        :options="agencies"
+                        label-key="name"
+                        placeholder="Commencer à saisir l'agence..."
+                        empty-text="Aucune agence trouvée."
+                        :allow-empty="false"
+                        required
+                    />
                 </div>
                 <div class="mb-4">
                     <label class="form-label small fw-semibold">Libellé / Destinataire (facultatif)</label>
@@ -707,18 +728,29 @@ function linkStatusBadge(status) {
 
                 <div v-if="!validateLinkForm.create_customer" class="mb-3">
                     <label class="form-label small fw-semibold">Ou associer à un client existant</label>
-                    <select v-model="validateLinkForm.customer_id" class="form-select" required>
-                        <option value="">-- Choisir un client --</option>
-                        <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }} ({{ c.phone }})</option>
-                    </select>
+                    <SearchableSelectAutocomplete
+                        v-model="validateLinkForm.customer_id"
+                        :options="customers"
+                        label-key="name"
+                        secondary-key="phone"
+                        placeholder="Commencer à saisir le nom du client..."
+                        empty-text="Aucun client trouvé."
+                        required
+                    />
                 </div>
 
                 <div class="row g-2 mb-3">
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">Agence</label>
-                        <select v-model="validateLinkForm.agency_id" class="form-select" required>
-                            <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
-                        </select>
+                        <SearchableSelectAutocomplete
+                            v-model="validateLinkForm.agency_id"
+                            :options="agencies"
+                            label-key="name"
+                            placeholder="Commencer à saisir l'agence..."
+                            empty-text="Aucune agence trouvée."
+                            :allow-empty="false"
+                            required
+                        />
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">Date &amp; Heure confirmées</label>

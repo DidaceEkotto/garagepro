@@ -21,6 +21,8 @@ class PurchaseOrder extends Model
         'tenant_id',
         'agency_id',
         'supplier_id',
+        'supplier_name',
+        'supplier_contact',
         'po_number',
         'status',
         'ordered_at',

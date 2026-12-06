@@ -22,14 +22,12 @@ class Appointment extends Model
     public const STATUS_CANCELLED = 'annule';
 
     public const WORKSHOP_BAYS = [
-        'Pont 1',
-        'Pont 2',
-        'Pont 3',
-        'Pont 4',
-        'Pont 5',
-        'Pont 6',
-        'Pont 7',
-        'Pont 8',
+        'Piste 1',
+        'Piste 2',
+        'Piste 3',
+        'Piste 4',
+        'Piste 5',
+        'Piste 6',
         'Zone Diagnostic 1',
         'Zone Diagnostic 2',
         'Zone Diagnostic 3',

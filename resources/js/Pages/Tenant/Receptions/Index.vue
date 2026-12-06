@@ -368,12 +368,9 @@ function returnCourtesy(id) {
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
                 <h1 class="h4 fw-bold mb-0">Réception des véhicules</h1>
-                <p class="text-muted small mb-0">État des lieux d'entrée, photos sécurisées illimitées et véhicule de courtoisie</p>
+                <p class="text-muted small mb-0">État des lieux d'entrée, photos sécurisées illimitées et génération directe d'OR</p>
             </div>
             <div class="d-flex gap-2">
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modalAddCourtesyVehicle">
-                    <i class="bi bi-car-front-fill me-1"></i>Ajouter véhicule courtoisie
-                </button>
                 <Link href="/receptions/nouvelle" class="btn btn-primary btn-sm">
                     <i class="bi bi-clipboard-plus me-1"></i>Nouvelle réception
                 </Link>
@@ -405,13 +402,12 @@ function returnCourtesy(id) {
                                 <th>Client</th>
                                 <th>Motif &amp; Km</th>
                                 <th>Carburant</th>
-                                <th>Courtoisie</th>
-                                <th class="text-end">Détails</th>
+                                <th class="text-end">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr v-if="!receptions.data?.length">
-                                <td colspan="6" class="text-center text-muted py-4 small">Aucune réception enregistrée.</td>
+                                <td colspan="5" class="text-center text-muted py-4 small">Aucune réception enregistrée.</td>
                             </tr>
                             <tr v-for="r in receptions.data" :key="r.id">
                                 <td class="fw-semibold">
@@ -429,13 +425,6 @@ function returnCourtesy(id) {
                                     </span>
                                 </td>
                                 <td>{{ r.fuel_level }} %</td>
-                                <td>
-                                    <span v-if="r.courtesy_vehicle && !r.courtesy_returned_at">
-                                        {{ r.courtesy_vehicle.license_plate }}
-                                        <button type="button" class="btn btn-outline-primary btn-sm ms-1" @click="returnCourtesy(r.id)">Retourner</button>
-                                    </span>
-                                    <span v-else class="text-muted small">{{ r.courtesy_vehicle?.license_plate ?? '-' }}</span>
-                                </td>
                                 <td class="text-end text-nowrap">
                                     <button type="button" class="btn btn-primary btn-sm me-1" @click="generateOrFromReception(r.id)">
                                         <i class="bi bi-wrench-adjustable me-1"></i>Générer l'OR
@@ -596,7 +585,7 @@ function returnCourtesy(id) {
                 </div>
 
                 <div v-if="viewingReception.notes" class="mb-3">
-                    <strong>Notes &amp; Observations :</strong>
+                    <strong>Effet client / Plainte client :</strong>
                     <div class="text-muted mt-1">{{ viewingReception.notes }}</div>
                 </div>
 
@@ -658,15 +647,9 @@ function returnCourtesy(id) {
                     </div>
                 </div>
 
-                <div class="row g-2 mb-3">
-                    <div class="col-md-6">
-                        <label class="form-label small">Carburant ({{ editForm.fuel_level }}%)</label>
-                        <input v-model.number="editForm.fuel_level" type="range" min="0" max="100" class="form-range mt-2" />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small">Caution véhicule de courtoisie (FCFA)</label>
-                        <input v-model.number="editForm.courtesy_deposit_amount" type="number" min="0" class="form-control" />
-                    </div>
+                <div class="mb-3">
+                    <label class="form-label small">Carburant ({{ editForm.fuel_level }}%)</label>
+                    <input v-model.number="editForm.fuel_level" type="range" min="0" max="100" class="form-range mt-2" />
                 </div>
 
                 <div class="mb-3">
@@ -675,7 +658,7 @@ function returnCourtesy(id) {
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label small">Notes &amp; Observations</label>
+                    <label class="form-label small">Effet client / Plainte client</label>
                     <textarea v-model="editForm.notes" rows="2" class="form-control"></textarea>
                 </div>
 
@@ -692,123 +675,6 @@ function returnCourtesy(id) {
                 <div class="d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
                     <button type="submit" class="btn btn-primary px-4" :disabled="editForm.processing">Enregistrer les modifications</button>
-                </div>
-            </form>
-        </StaticModal>
-
-        <!-- Flotte Véhicules de Courtoisie & Prêts en cours -->
-        <div class="card border-0 shadow-sm mt-4">
-            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <div>
-                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-car-front-fill text-primary me-2"></i>Véhicules de Courtoisie &amp; Prêts en cours</h2>
-                    <p class="text-muted small mb-0">Gestion de la flotte de prêt, calendrier des sorties et état des lieux départ/retour</p>
-                </div>
-                <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalAddCourtesyVehicle">
-                    <i class="bi bi-plus-circle me-1"></i>Nouveau véhicule de prêt
-                </button>
-            </div>
-            <div class="card-body">
-                <div class="row g-3 mb-3">
-                    <div v-for="cv in allCourtesyVehicles" :key="cv.id" class="col-md-4">
-                        <div class="border rounded-3 p-3 h-100 d-flex justify-content-between align-items-center">
-                            <div>
-                                <div class="fw-bold">{{ cv.name }}</div>
-                                <div class="small text-muted">{{ cv.license_plate }} • {{ (cv.current_mileage || 0).toLocaleString('fr-FR') }} km</div>
-                                <div class="small text-muted">Caution : {{ (cv.deposit_amount || 0).toLocaleString('fr-FR') }} FCFA</div>
-                            </div>
-                            <span class="badge" :class="cv.status === 'disponible' ? 'bg-success' : (cv.status === 'prete' ? 'bg-warning text-dark' : 'bg-secondary')">
-                                {{ cv.status }}
-                            </span>
-                        </div>
-                    </div>
-                    <div v-if="!allCourtesyVehicles.length" class="col-12 text-muted small">
-                        Aucun véhicule de courtoisie enregistré dans votre flotte.
-                    </div>
-                </div>
-
-                <div v-if="activeCourtesyLoans.length" class="table-responsive">
-                    <table class="table table-sm table-hover align-middle mb-0 small">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Véhicule prêté</th>
-                                <th>Client</th>
-                                <th>Départ (Km / Carb.)</th>
-                                <th>Retour prévu</th>
-                                <th class="text-end">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-for="loan in activeCourtesyLoans" :key="loan.id">
-                                <td class="fw-semibold">{{ loan.courtesy_vehicle?.name }} ({{ loan.courtesy_vehicle?.license_plate }})</td>
-                                <td>{{ loan.customer?.name }}</td>
-                                <td>{{ loan.courtesy_departure_mileage ?? '-' }} km / {{ loan.courtesy_departure_fuel ?? '-' }}%</td>
-                                <td>{{ loan.estimated_exit_at ? String(loan.estimated_exit_at).slice(0, 10) : '-' }}</td>
-                                <td class="text-end">
-                                    <button type="button" class="btn btn-success btn-sm" @click="openReturnCourtesyModal(loan)">
-                                        <i class="bi bi-box-arrow-in-left me-1"></i>État des lieux retour
-                                    </button>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <StaticModal id="modalAddCourtesyVehicle" title="Ajouter un véhicule de courtoisie">
-            <form @submit.prevent="submitCourtesyVehicle">
-                <div class="mb-3">
-                    <label class="form-label small">Agence</label>
-                    <select v-model="courtesyForm.agency_id" class="form-select" required>
-                        <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
-                    </select>
-                </div>
-                <div class="row g-2 mb-3">
-                    <div class="col-md-6">
-                        <label class="form-label small">Modèle / Libellé</label>
-                        <input v-model="courtesyForm.name" type="text" class="form-control" placeholder="Ex: Toyota Yaris Prêt #1" required />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small">Immatriculation</label>
-                        <input v-model="courtesyForm.license_plate" type="text" class="form-control" placeholder="LT-458-AB" required />
-                    </div>
-                </div>
-                <div class="row g-2 mb-4">
-                    <div class="col-md-6">
-                        <label class="form-label small">Kilométrage actuel</label>
-                        <input v-model.number="courtesyForm.current_mileage" type="number" min="0" class="form-control" />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small">Caution recommandée (FCFA)</label>
-                        <input v-model.number="courtesyForm.deposit_amount" type="number" min="0" class="form-control" />
-                    </div>
-                </div>
-                <div class="d-flex justify-content-end gap-2">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
-                    <button type="submit" class="btn btn-primary px-4" :disabled="courtesyForm.processing">Ajouter</button>
-                </div>
-            </form>
-        </StaticModal>
-
-        <StaticModal id="modalReturnCourtesy" title="État des lieux retour — Véhicule de courtoisie">
-            <form @submit.prevent="submitReturnCourtesy">
-                <div class="row g-2 mb-3">
-                    <div class="col-md-6">
-                        <label class="form-label small">Kilométrage au retour</label>
-                        <input v-model.number="returnCourtesyForm.courtesy_return_mileage" type="number" min="0" class="form-control" required />
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small">Carburant au retour ({{ returnCourtesyForm.courtesy_return_fuel }}%)</label>
-                        <input v-model.number="returnCourtesyForm.courtesy_return_fuel" type="range" min="0" max="100" class="form-range mt-2" />
-                    </div>
-                </div>
-                <div class="mb-4">
-                    <label class="form-label small">Observations retour (rayures, propreté, caution rendue)</label>
-                    <textarea v-model="returnCourtesyForm.courtesy_return_notes" rows="2" class="form-control" placeholder="RAS, véhicule rendu propre..."></textarea>
-                </div>
-                <div class="d-flex justify-content-end gap-2">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
-                    <button type="submit" class="btn btn-success px-4" :disabled="returnCourtesyForm.processing">Valider le retour</button>
                 </div>
             </form>
         </StaticModal>

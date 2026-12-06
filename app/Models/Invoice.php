@@ -34,6 +34,7 @@ class Invoice extends Model
         'repair_order_id',
         'parent_invoice_id',
         'invoice_number',
+        'label',
         'type',
         'status',
         'is_deferred_monthly',
@@ -50,6 +51,7 @@ class Invoice extends Model
         'last_reminder_sent_at',
         'installment_plan',
         'notes',
+        'credit_note_reason',
     ];
 
     protected function casts(): array

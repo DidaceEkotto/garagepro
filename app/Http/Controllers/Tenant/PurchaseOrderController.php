@@ -11,8 +11,10 @@ use App\Models\PurchaseOrderItem;
 use App\Models\Supplier;
 use App\Services\StockService;
 use App\Services\TenantContext;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
@@ -44,7 +46,9 @@ class PurchaseOrderController extends Controller
         $tenantId = $tenantContext->id();
         $validated = $request->validate([
             'agency_id' => ['required', 'integer', Rule::exists('agencies', 'id')->where('tenant_id', $tenantId)],
-            'supplier_id' => ['required', 'integer', Rule::exists('suppliers', 'id')->where('tenant_id', $tenantId)],
+            'supplier_id' => ['nullable', 'required_without:supplier_name', 'integer', Rule::exists('suppliers', 'id')->where('tenant_id', $tenantId)],
+            'supplier_name' => ['nullable', 'required_without:supplier_id', 'string', 'max:160'],
+            'supplier_contact' => ['nullable', 'string', 'max:120'],
             'expected_at' => ['nullable', 'date'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.part_id' => ['nullable', 'integer', Rule::exists('parts', 'id')->where('tenant_id', $tenantId)],
@@ -55,12 +59,18 @@ class PurchaseOrderController extends Controller
 
         $po = DB::transaction(function () use ($validated, $tenantId) {
             $total = collect($validated['items'])->sum(fn ($i) => (int) $i['quantity_ordered'] * (int) $i['unit_cost']);
-            $poNumber = 'BC-'.now()->year.'-'.str_pad((string) (PurchaseOrder::count() + 1), 5, '0', STR_PAD_LEFT);
+            $agency = Agency::find($validated['agency_id']);
+            $code = strtoupper($agency?->code ?: 'GEN');
+            $poNumber = 'BC-'.$code.'-'.now()->format('ym').'-'.str_pad((string) (PurchaseOrder::count() + 1), 4, '0', STR_PAD_LEFT);
+
+            $supplier = ! empty($validated['supplier_id']) ? Supplier::find($validated['supplier_id']) : null;
 
             $po = PurchaseOrder::create([
                 'tenant_id' => $tenantId,
                 'agency_id' => $validated['agency_id'],
-                'supplier_id' => $validated['supplier_id'],
+                'supplier_id' => $supplier?->id,
+                'supplier_name' => $supplier?->name ?? trim((string) ($validated['supplier_name'] ?? '')),
+                'supplier_contact' => $supplier?->phone ?? trim((string) ($validated['supplier_contact'] ?? '')),
                 'po_number' => $poNumber,
                 'status' => PurchaseOrder::STATUS_SENT,
                 'ordered_at' => now(),
@@ -117,5 +127,19 @@ class PurchaseOrderController extends Controller
         $stockService->receivePurchaseOrder($purchaseOrder, $validated['received'], $request->user('web'));
 
         return back()->with('success', 'Réception fournisseur enregistrée en stock.');
+    }
+
+    public function pdf(PurchaseOrder $purchaseOrder, TenantContext $tenantContext): HttpResponse
+    {
+        $this->authorize('view', $purchaseOrder);
+
+        $purchaseOrder->load(['supplier', 'agency', 'items']);
+
+        $pdf = Pdf::loadView('pdf.purchase-order', [
+            'purchaseOrder' => $purchaseOrder,
+            'tenant' => $tenantContext->getTenant(),
+        ]);
+
+        return $pdf->download("{$purchaseOrder->po_number}.pdf");
     }
 }

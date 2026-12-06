@@ -462,6 +462,10 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::post('/ordres-reparation/{repairOrder}/taches', [RepairOrderController::class, 'addTask'])->name('tenant.repair_orders.tasks.store');
         Route::post('/ordres-reparation/{repairOrder}/main-doeuvre', [RepairOrderController::class, 'addLaborLine'])->name('tenant.repair_orders.labor.store');
         Route::delete('/ordres-reparation/{repairOrder}/main-doeuvre/{index}', [RepairOrderController::class, 'removeLaborLine'])->name('tenant.repair_orders.labor.destroy');
+        Route::post('/ordres-reparation/{repairOrder}/tst', [RepairOrderController::class, 'addTstLine'])->name('tenant.repair_orders.tst.store');
+        Route::delete('/ordres-reparation/{repairOrder}/tst/{index}', [RepairOrderController::class, 'removeTstLine'])->name('tenant.repair_orders.tst.destroy');
+        Route::post('/ordres-reparation/{repairOrder}/cloturer', [RepairOrderController::class, 'closeOrder'])->name('tenant.repair_orders.close');
+        Route::post('/ordres-reparation/{repairOrder}/reouvrir', [RepairOrderController::class, 'reopenOrder'])->name('tenant.repair_orders.reopen');
 
         // Devis multi-versions, validation client & PDF
         Route::get('/devis', [QuoteController::class, 'index'])->name('tenant.quotes.index');
@@ -484,6 +488,7 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
 
         Route::get('/approvisionnement', [PurchaseOrderController::class, 'index'])->name('tenant.purchase_orders.index');
         Route::post('/approvisionnement', [PurchaseOrderController::class, 'store'])->name('tenant.purchase_orders.store');
+        Route::get('/approvisionnement/{purchaseOrder}/pdf', [PurchaseOrderController::class, 'pdf'])->name('tenant.purchase_orders.pdf');
         Route::post('/approvisionnement/{purchaseOrder}/relancer', [PurchaseOrderController::class, 'remind'])->name('tenant.purchase_orders.remind');
         Route::post('/approvisionnement/{purchaseOrder}/reception', [PurchaseOrderController::class, 'receive'])->name('tenant.purchase_orders.receive');
 
@@ -498,6 +503,7 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         // Inspection Visuelle Numérique (DVI) & Photos WhatsApp
         Route::get('/inspections', [InspectionController::class, 'index'])->name('tenant.inspections.index');
         Route::post('/inspections', [InspectionController::class, 'store'])->name('tenant.inspections.store');
+        Route::get('/inspections/{inspection}/pdf', [InspectionController::class, 'pdf'])->name('tenant.inspections.pdf');
         Route::post('/inspections/{inspection}/whatsapp', [InspectionController::class, 'sendWhatsapp'])->name('tenant.inspections.whatsapp');
 
         // Sous-traitance & Dépannage / Remorquage

@@ -113,6 +113,40 @@ class StockService
         });
     }
 
+    public function issueExternalSale(Part $part, int $qty, User $actor, ?string $buyerName = null): void
+    {
+        if ($qty <= 0) {
+            throw new InvalidArgumentException('La quantité doit être supérieure à zéro.');
+        }
+
+        DB::transaction(function () use ($part, $qty, $actor, $buyerName): void {
+            $locked = Part::where('id', $part->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->quantity_on_hand < $qty) {
+                throw new InvalidArgumentException("Stock physique insuffisant pour {$locked->name}.");
+            }
+
+            $locked->decrement('quantity_on_hand', $qty);
+
+            $lineTotal = $qty * (int) $locked->selling_price;
+            $label = trim((string) ($buyerName ?? '')) ?: 'Client comptoir';
+
+            StockMovement::create([
+                'tenant_id' => $locked->tenant_id,
+                'agency_id' => $locked->agency_id,
+                'part_id' => $locked->id,
+                'repair_order_id' => null,
+                'user_id' => $actor->id,
+                'requested_by_employee_id' => null,
+                'type' => 'vente_externe',
+                'quantity' => -$qty,
+                'unit_cost' => $locked->purchase_price,
+                'reference' => 'VENTE-COMPTOIR',
+                'notes' => "Vente externe ({$label}) · ".number_format($lineTotal, 0, ',', ' ').' FCFA',
+            ]);
+        });
+    }
+
     public function receivePurchaseOrder(PurchaseOrder $po, array $receivedByItemId, User $actor): void
     {
         DB::transaction(function () use ($po, $receivedByItemId, $actor): void {

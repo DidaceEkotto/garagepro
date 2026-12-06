@@ -16,6 +16,8 @@ const props = defineProps({
 const form = useForm({
     agency_id: props.agencies?.[0]?.id ?? '',
     supplier_id: props.suppliers?.[0]?.id ?? '',
+    supplier_name: '',
+    supplier_contact: '',
     expected_at: '',
     items: [
         { part_id: props.parts?.[0]?.id ?? '', description: 'Réapprovisionnement pièces', quantity_ordered: 5, unit_cost: 3500 },
@@ -93,11 +95,14 @@ function receiveAll(po) {
                         <tbody>
                             <tr v-for="po in purchaseOrders.data" :key="po.id">
                                 <td class="fw-bold">{{ po.po_number }}</td>
-                                <td>{{ po.supplier?.name }}</td>
+                                <td>{{ po.supplier?.name || po.supplier_name || '—' }}</td>
                                 <td><span class="badge bg-info text-dark">{{ po.status }}</span></td>
                                 <td class="text-end">{{ new Intl.NumberFormat('fr-FR').format(po.total_amount) }} FCFA</td>
                                 <td class="text-end text-nowrap">
-                                    <button v-if="po.status !== 'recu'" type="button" class="btn btn-outline-warning btn-sm me-1" @click="remindSupplier(po.id)">
+                                    <a :href="`/approvisionnement/${po.id}/pdf`" class="btn btn-outline-dark btn-sm me-1">
+                                        <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                                    </a>
+                                    <button v-if="po.status !== 'recu' && po.supplier?.email" type="button" class="btn btn-outline-warning btn-sm me-1" @click="remindSupplier(po.id)">
                                         Relancer
                                     </button>
                                     <button v-if="po.status !== 'recu'" type="button" class="btn btn-outline-success btn-sm" @click="receiveAll(po)">
@@ -114,17 +119,28 @@ function receiveAll(po) {
         <StaticModal id="modalAddPo" title="Nouveau bon de commande fournisseur" size="modal-lg">
             <form @submit.prevent="submitPo">
                 <div class="row g-2 mb-3">
-                    <div class="col-6">
+                    <div class="col-md-6">
                         <label class="form-label small">Agence</label>
                         <select v-model="form.agency_id" class="form-select" required>
                             <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
                         </select>
                     </div>
-                    <div class="col-6">
-                        <label class="form-label small">Fournisseur</label>
-                        <select v-model="form.supplier_id" class="form-select" required>
+                    <div class="col-md-6">
+                        <label class="form-label small">Fournisseur enregistré (ou saisie libre ci-dessous)</label>
+                        <select v-model="form.supplier_id" class="form-select">
+                            <option value="">-- Saisie libre fournisseur --</option>
                             <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option>
                         </select>
+                    </div>
+                </div>
+                <div v-if="!form.supplier_id" class="row g-2 mb-3 p-2 rounded border bg-light">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Nom du fournisseur <span class="text-danger">*</span></label>
+                        <input v-model="form.supplier_name" type="text" class="form-control form-control-sm" placeholder="Ex: Auto Pièces Akwa" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small">Téléphone / Contact</label>
+                        <input v-model="form.supplier_contact" type="text" class="form-control form-control-sm" placeholder="+237 6XX XXX XXX" />
                     </div>
                 </div>
 

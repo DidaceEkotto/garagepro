@@ -42,7 +42,14 @@ class DashboardController extends Controller
         $activeOrdersCount = RepairOrder::whereNotIn('status', [
             RepairOrder::STATUS_COMPLETED,
             RepairOrder::STATUS_DELIVERED,
+            'cloture',
         ])->count();
+
+        $closedUnbilledCount = RepairOrder::whereIn('status', ['cloture', RepairOrder::STATUS_COMPLETED])
+            ->whereDoesntHave('invoices', function ($q) {
+                $q->where('type', '!=', 'avoir')->where('status', '!=', 'annule');
+            })
+            ->count();
 
         $receptionsMonth = VehicleReception::whereYear('received_at', now()->year)
             ->whereMonth('received_at', now()->month)
@@ -238,6 +245,7 @@ class DashboardController extends Controller
                 'monthRevenue' => $canViewFinancials ? $monthRevenue : null,
                 'unpaidTotal' => $canViewFinancials ? $unpaidTotal : null,
                 'activeOrdersCount' => $activeOrdersCount,
+                'closedUnbilledCount' => $closedUnbilledCount,
                 'receptionsMonth' => $receptionsMonth,
                 'lowStockCount' => $lowStockCount,
                 'customersCount' => $customersCount,

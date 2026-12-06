@@ -1,0 +1,328 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Agency;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\Part;
+use App\Models\PurchaseOrder;
+use App\Models\Quote;
+use App\Models\RepairOrder;
+use App\Models\StockMovement;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Models\Vehicle;
+use App\Models\VehicleInspection;
+use App\Services\TenantContext;
+use App\Services\TenantRoleService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class GarageFeedbackLot123Test extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createTenantAndOwner(): array
+    {
+        $tenant = Tenant::create([
+            'name' => 'VICHI Technologies Test',
+            'slug' => 'vichi-test-' . uniqid(),
+            'email' => 'vichi' . uniqid() . '@test.local',
+            'status' => Tenant::STATUS_ACTIVE,
+            'vat_rate' => 19.25,
+        ]);
+
+        app(TenantContext::class)->setTenant($tenant);
+        app(TenantRoleService::class)->provisionForTenant($tenant);
+
+        $agency = Agency::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Agence Yaoundé',
+            'code' => 'YDE',
+            'is_active' => true,
+        ]);
+
+        $owner = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'default_agency_id' => $agency->id,
+            'is_owner' => true,
+            'is_active' => true,
+            'email_verified_at' => now(),
+        ]);
+        $owner->assignRole('gerant');
+
+        return [$tenant, $agency, $owner];
+    }
+
+    public function test_customer_assurance_type_and_search_by_repair_order_number(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $this->actingAs($owner, 'web')->post('/clients', [
+            'agency_id' => $agency->id,
+            'type' => 'assurance',
+            'name' => 'AXA Cameroun',
+            'phone' => '699112233',
+        ])->assertRedirect();
+
+        $customer = Customer::where('tenant_id', $tenant->id)->where('name', 'AXA Cameroun')->firstOrFail();
+        $this->assertSame('assurance', $customer->type);
+
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'order_number' => 'OR-YDE-2026-9999',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->get('/clients?search=OR-YDE-2026-9999')
+            ->assertOk()
+            ->assertSee('AXA Cameroun');
+    }
+
+    public function test_repair_order_pf_10_percent_tst_closure_reopen_and_locked_edits(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Landry Client',
+            'phone' => '677001122',
+        ]);
+
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'order_number' => 'OR-YDE-2026-0001',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+            'customer_complaint' => 'Dépose et remplacement crémaillère',
+        ]);
+
+        // Add labor 100,000 => PF 10% = 10,000
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/main-doeuvre", [
+                'description' => 'MO Mécanique',
+                'quantity' => 1,
+                'unit_price' => 100000,
+            ])
+            ->assertRedirect();
+
+        // Add TST lump-sum 25,000
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/tst", [
+                'description' => 'Réparation radiateur',
+                'subcontractor_name' => 'Radiateur Express',
+                'amount' => 25000,
+            ])
+            ->assertRedirect();
+
+        $ro->refresh();
+        $this->assertSame(10000, (int) $ro->petite_fourniture_amount);
+        $this->assertSame(135000, (int) $ro->subtotal_ht);
+        $this->assertCount(1, $ro->tst_lines);
+
+        // Close OR
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/cloturer")
+            ->assertRedirect();
+
+        $ro->refresh();
+        $this->assertSame(RepairOrder::STATUS_CLOSED, $ro->status);
+        $this->assertNotNull($ro->closed_at);
+
+        // Editing labor while closed is blocked
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/main-doeuvre", [
+                'description' => 'MO Extra',
+                'quantity' => 1,
+                'unit_price' => 5000,
+            ])
+            ->assertSessionHas('error');
+
+        // Reopen OR
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/reouvrir")
+            ->assertRedirect();
+
+        $ro->refresh();
+        $this->assertSame(RepairOrder::STATUS_IN_PROGRESS, $ro->status);
+    }
+
+    public function test_invoice_credit_note_requires_reason_and_pdfs_render(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Didace Client',
+            'phone' => '699556677',
+        ]);
+        $vehicle = Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'license_plate' => 'CE-123-AA',
+            'brand' => 'Toyota',
+            'model' => 'RAV4',
+        ]);
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'order_number' => 'OR-YDE-2026-0002',
+            'status' => RepairOrder::STATUS_CLOSED,
+            'customer_complaint' => 'Remplacement filtre à air et parallélisme',
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/facturer", [
+                'type' => Invoice::TYPE_INVOICE,
+                'items' => [
+                    ['type' => 'piece', 'description' => 'Filtre à air', 'quantity' => 1, 'unit_price' => 15000],
+                    ['type' => 'main_oeuvre', 'description' => 'MO Mec', 'quantity' => 1, 'unit_price' => 20000],
+                    ['type' => 'petite_fourniture', 'description' => 'PF 10%', 'quantity' => 1, 'unit_price' => 2000],
+                ],
+            ])
+            ->assertRedirect();
+
+        $invoice = Invoice::where('tenant_id', $tenant->id)->firstOrFail();
+
+        // Missing credit_note_reason fails validation
+        $this->actingAs($owner, 'web')
+            ->post("/factures/{$invoice->id}/avoir", [])
+            ->assertSessionHasErrors('credit_note_reason');
+
+        // Valid reason creates credit note
+        $this->actingAs($owner, 'web')
+            ->post("/factures/{$invoice->id}/avoir", [
+                'credit_note_reason' => 'Erreur de facturation validée par le comptable',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('invoices', [
+            'parent_invoice_id' => $invoice->id,
+            'type' => Invoice::TYPE_CREDIT_NOTE,
+            'credit_note_reason' => 'Erreur de facturation validée par le comptable',
+        ]);
+
+        // Invoice PDF renders cleanly
+        $this->actingAs($owner, 'web')
+            ->get("/factures/{$invoice->id}/pdf")
+            ->assertOk();
+
+        // Quote with label & availability_status + PDF
+        $this->actingAs($owner, 'web')
+            ->post('/devis', [
+                'agency_id' => $agency->id,
+                'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id,
+                'label' => 'Révision complète train avant',
+                'items' => [
+                    [
+                        'type' => 'piece',
+                        'urgency' => 'urgent',
+                        'availability_status' => 'EC',
+                        'description' => 'Crémaillère',
+                        'quantity' => 1,
+                        'unit_price' => 120000,
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $quote = Quote::where('tenant_id', $tenant->id)->firstOrFail();
+        $this->assertSame('Révision complète train avant', $quote->label);
+        $this->assertSame('EC', $quote->items()->first()->availability_status);
+
+        $this->actingAs($owner, 'web')
+            ->get("/devis/{$quote->id}/pdf")
+            ->assertOk();
+    }
+
+    public function test_lot3_inspection_optional_vehicle_stock_external_sale_and_po_pdf(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Client Lot 3',
+            'phone' => '699887766',
+        ]);
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'order_number' => 'OR-YDE-2026-0003',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+        ]);
+
+        // Inspection without vehicle_id when repair_order_id is provided + PDF
+        $this->actingAs($owner, 'web')
+            ->post('/inspections', [
+                'agency_id' => $agency->id,
+                'repair_order_id' => $ro->id,
+                'checklist' => [
+                    ['category' => 'Freinage', 'item' => 'Plaquettes', 'state' => 'ok', 'note' => 'RAS'],
+                ],
+            ])
+            ->assertRedirect();
+
+        $inspection = VehicleInspection::where('tenant_id', $tenant->id)->firstOrFail();
+        $this->actingAs($owner, 'web')
+            ->get("/inspections/{$inspection->id}/pdf")
+            ->assertOk();
+
+        // Stock external counter sale without OR
+        $part = Part::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'sku' => 'SKU-EXT-01',
+            'name' => 'Bidon Huile 5W30',
+            'category' => 'lubrifiant',
+            'condition' => 'neuve',
+            'quantity_on_hand' => 10,
+            'min_threshold' => 2,
+            'purchase_price' => 10000,
+            'selling_price' => 15000,
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->post("/stock/pieces/{$part->id}/sortie", [
+                'external_sale' => true,
+                'external_customer_name' => 'Client Passage',
+                'quantity' => 2,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(8, $part->fresh()->quantity_on_hand);
+        $this->assertDatabaseHas('stock_movements', [
+            'part_id' => $part->id,
+            'type' => 'vente_externe',
+            'reference' => 'VENTE-COMPTOIR',
+        ]);
+
+        // Purchase order with free-text supplier + PDF
+        $this->actingAs($owner, 'web')
+            ->post('/approvisionnement', [
+                'agency_id' => $agency->id,
+                'supplier_name' => 'Fournisseur Libre Akwa',
+                'supplier_contact' => '699000111',
+                'items' => [
+                    ['description' => 'Filtres assortis', 'quantity_ordered' => 5, 'unit_cost' => 4000],
+                ],
+            ])
+            ->assertRedirect();
+
+        $po = PurchaseOrder::where('tenant_id', $tenant->id)->firstOrFail();
+        $this->assertSame('Fournisseur Libre Akwa', $po->supplier_name);
+        $this->assertStringStartsWith('BC-YDE-', $po->po_number);
+
+        $this->actingAs($owner, 'web')
+            ->get("/approvisionnement/{$po->id}/pdf")
+            ->assertOk();
+    }
+}
