@@ -1,7 +1,7 @@
 <script setup>
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, reactive } from 'vue';
 
 const props = defineProps({
     tenantType: { type: String, default: 'garage' },
@@ -11,35 +11,10 @@ const props = defineProps({
     partsShopKpis: { type: Object, default: null },
     mechanicWorkspace: { type: Object, default: null },
     workshopLiveTracker: { type: Array, default: () => [] },
-    onboarding: { type: Object, default: null },
     kpis: Object,
     revenueSeries: Array,
     ordersByStatus: Array,
     recentOrders: Array,
-});
-
-const onboardingDismissed = ref(false);
-onMounted(() => {
-    try {
-        onboardingDismissed.value = window.localStorage.getItem('mboacar_onboarding_dismissed') === '1';
-    } catch {
-        onboardingDismissed.value = false;
-    }
-});
-
-function dismissOnboarding() {
-    onboardingDismissed.value = true;
-    try {
-        window.localStorage.setItem('mboacar_onboarding_dismissed', '1');
-    } catch {
-        // ignore storage restrictions
-    }
-}
-
-const showOnboarding = computed(() => Boolean(props.onboarding && !props.onboarding.all_done && !onboardingDismissed.value));
-const onboardingPercent = computed(() => {
-    if (!props.onboarding || !props.onboarding.total) return 0;
-    return Math.round((props.onboarding.completed / props.onboarding.total) * 100);
 });
 
 const bayNotes = reactive({});
@@ -134,47 +109,6 @@ const statusColors = [
                 <Link href="/assurances" class="btn btn-primary btn-sm">
                     <i class="bi bi-shield-check me-1"></i>Polices &amp; Sinistres
                 </Link>
-            </div>
-        </div>
-
-        <!-- Checklist Bien démarrer (disparaît automatiquement une fois complétée ou masquée) -->
-        <div v-if="showOnboarding" class="card border-0 shadow-sm mb-4" style="background: linear-gradient(135deg, #f0f9ff 0%, #ffffff 100%); border-left: 4px solid #0ea5e9 !important;">
-            <div class="card-body p-3 p-md-4">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div>
-                        <h2 class="h6 fw-bold mb-1 text-dark">
-                            <i class="bi bi-rocket-takeoff-fill text-primary me-2"></i>Bien démarrer sur MboaCar
-                            <span class="badge bg-primary-subtle text-primary ms-2">{{ onboarding.completed }} / {{ onboarding.total }} étapes</span>
-                        </h2>
-                        <p class="text-muted small mb-0">Complétez ces étapes rapides pour tirer le meilleur de votre espace professionnel.</p>
-                    </div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" @click="dismissOnboarding">
-                        <i class="bi bi-x-lg me-1"></i>Masquer
-                    </button>
-                </div>
-
-                <div class="progress mb-3" style="height: 7px;">
-                    <div class="progress-bar bg-primary" role="progressbar" :style="{ width: onboardingPercent + '%' }"></div>
-                </div>
-
-                <div class="row g-2">
-                    <div v-for="step in onboarding.steps" :key="step.key" class="col-12 col-md-6 col-xl-3">
-                        <Link
-                            :href="step.href"
-                            class="d-flex align-items-start gap-2 p-2 rounded-3 border text-decoration-none h-100"
-                            :class="step.done ? 'bg-success-subtle border-success-subtle text-success-emphasis' : 'bg-white border-light-subtle text-dark'"
-                        >
-                            <i
-                                class="bi fs-5 mt-1 flex-shrink-0"
-                                :class="step.done ? 'bi-check-circle-fill text-success' : step.icon + ' text-primary'"
-                            ></i>
-                            <div class="small">
-                                <div class="fw-semibold" :class="step.done ? 'text-decoration-line-through' : ''">{{ step.title }}</div>
-                                <div class="text-muted" style="font-size: 0.74rem;">{{ step.subtitle }}</div>
-                            </div>
-                        </Link>
-                    </div>
-                </div>
             </div>
         </div>
 
