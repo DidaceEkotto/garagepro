@@ -1,6 +1,7 @@
 <script setup>
 import CarDamageDiagram from '@/Components/CarDamageDiagram.vue';
 import FileDropzone from '@/Components/FileDropzone.vue';
+import SearchableSelectAutocomplete from '@/Components/SearchableSelectAutocomplete.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
@@ -264,12 +265,14 @@ function submitReception() {
 
                                 <div class="col-md-4">
                                     <label class="form-label small fw-semibold">Client *</label>
-                                    <select v-model="form.customer_id" class="form-select" required>
-                                        <option value="">-- Choisir un client --</option>
-                                        <option v-for="c in customers" :key="c.id" :value="c.id">
-                                            {{ c.name }} {{ c.first_name || '' }} {{ c.phone ? `(${c.phone})` : '' }}
-                                        </option>
-                                    </select>
+                                    <SearchableSelectAutocomplete
+                                        v-model="form.customer_id"
+                                        :options="customers"
+                                        :format-option="(c) => [c.name, c.first_name, c.phone ? `(${c.phone})` : ''].filter(Boolean).join(' ')"
+                                        placeholder="Commencer à saisir le nom du client..."
+                                        empty-text="Aucun client trouvé."
+                                        required
+                                    />
                                     <div v-if="form.errors.customer_id" class="text-danger small mt-1">{{ form.errors.customer_id }}</div>
                                 </div>
 

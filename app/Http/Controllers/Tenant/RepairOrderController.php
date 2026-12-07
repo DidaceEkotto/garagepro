@@ -62,7 +62,7 @@ class RepairOrderController extends Controller
             'closedUnbilledCount' => $closedUnbilledCount,
             'vatRate' => (float) ($tenant?->vat_rate ?? 0),
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
-            'customers' => Customer::orderBy('name')->get(['id', 'name']),
+            'customers' => Customer::orderBy('name')->get(['id', 'name', 'phone', 'billing_code']),
             'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model', 'vin', 'mileage', 'first_registration_date']),
             'receptions' => VehicleReception::with(['customer:id,name', 'vehicle:id,license_plate,brand,vin,mileage,first_registration_date'])
                 ->latest('id')
@@ -125,12 +125,34 @@ class RepairOrderController extends Controller
                 if (! empty($vehUpdates)) {
                     $vehicle->update($vehUpdates);
                 }
+            } elseif (! empty($data['vehicle_vin']) || ! empty($data['vehicle_license_plate'])) {
+                $vinClean = ! empty($data['vehicle_vin']) ? strtoupper(trim((string) $data['vehicle_vin'])) : null;
+                $plateClean = ! empty($data['vehicle_license_plate']) ? strtoupper(trim((string) $data['vehicle_license_plate'])) : null;
+
+                $existingVehicle = $vinClean
+                    ? Vehicle::where('tenant_id', $tenantId)->where('vin', $vinClean)->first()
+                    : null;
+
+                if ($existingVehicle) {
+                    $vehicle = $existingVehicle;
+                } else {
+                    $vehicle = Vehicle::create([
+                        'tenant_id' => $tenantId,
+                        'customer_id' => $data['customer_id'],
+                        'vin' => $vinClean,
+                        'license_plate' => $plateClean ?: ($vinClean ?: 'SANS-IMMAT'),
+                        'brand' => trim((string) ($data['vehicle_brand'] ?? '')) ?: 'Non précisée',
+                        'model' => trim((string) ($data['vehicle_model'] ?? '')) ?: 'Non précisé',
+                        'mileage' => (isset($data['vehicle_mileage']) && $data['vehicle_mileage'] !== null && $data['vehicle_mileage'] !== '') ? (int) $data['vehicle_mileage'] : null,
+                        'first_registration_date' => ! empty($data['vehicle_first_registration_date']) ? $data['vehicle_first_registration_date'] : null,
+                    ]);
+                }
             }
 
             $order = RepairOrder::create([
                 'agency_id' => $data['agency_id'],
                 'customer_id' => $data['customer_id'],
-                'vehicle_id' => $data['vehicle_id'] ?? null,
+                'vehicle_id' => $vehicle?->id ?? ($data['vehicle_id'] ?? null),
                 'reception_id' => $data['reception_id'] ?? null,
                 'assigned_mechanic_id' => $data['assigned_mechanic_id'] ?? null,
                 'tenant_id' => $tenantId,

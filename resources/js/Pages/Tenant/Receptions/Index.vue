@@ -1,6 +1,7 @@
 <script setup>
 import CarDamageDiagram from '@/Components/CarDamageDiagram.vue';
 import FileDropzone from '@/Components/FileDropzone.vue';
+import SearchableSelectAutocomplete from '@/Components/SearchableSelectAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { useLightbox } from '@/composables/useLightbox';
@@ -454,10 +455,15 @@ function returnCourtesy(id) {
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Client</label>
-                        <select v-model="form.customer_id" class="form-select" required>
-                            <option value="">-- Client --</option>
-                            <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option>
-                        </select>
+                        <SearchableSelectAutocomplete
+                            v-model="form.customer_id"
+                            :options="customers"
+                            label-key="name"
+                            secondary-key="phone"
+                            placeholder="Commencer à saisir le nom du client..."
+                            empty-text="Aucun client trouvé."
+                            required
+                        />
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Véhicule</label>

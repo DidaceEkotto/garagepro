@@ -1,4 +1,5 @@
 <script setup>
+import SearchableSelectAutocomplete from '@/Components/SearchableSelectAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
@@ -349,10 +350,15 @@ function quoteStatusMeta(status) {
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Client</label>
-                        <select v-model="form.customer_id" class="form-select" required>
-                            <option value="">-- Client --</option>
-                            <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option>
-                        </select>
+                        <SearchableSelectAutocomplete
+                            v-model="form.customer_id"
+                            :options="customers"
+                            label-key="name"
+                            secondary-key="phone"
+                            placeholder="Commencer à saisir le nom du client..."
+                            empty-text="Aucun client trouvé."
+                            required
+                        />
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Véhicule</label>

@@ -1,5 +1,6 @@
 <script setup>
 import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
+import SearchableSelectAutocomplete from '@/Components/SearchableSelectAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
@@ -372,12 +373,14 @@ function submitClosure() {
                             <div v-if="invoiceForm.errors.billing_code" class="invalid-feedback">{{ invoiceForm.errors.billing_code }}</div>
                         </div>
                         <div class="col-6">
-                            <select v-model="invoiceForm.payer_customer_id" class="form-select form-select-sm">
-                                <option value="">-- Ou choisir le payeur --</option>
-                                <option v-for="c in customers" :key="`pay-${c.id}`" :value="c.id">
-                                    {{ c.name }}{{ c.billing_code ? ` (${c.billing_code})` : '' }}
-                                </option>
-                            </select>
+                            <SearchableSelectAutocomplete
+                                v-model="invoiceForm.payer_customer_id"
+                                :options="customers"
+                                :format-option="(c) => `${c.name}${c.billing_code ? ` (${c.billing_code})` : ''}`"
+                                input-class="form-control-sm"
+                                placeholder="Ou rechercher le payeur..."
+                                empty-text="Aucun client trouvé."
+                            />
                         </div>
                     </div>
                     <div v-if="matchedPayerByCode" class="small text-success mt-1 fw-semibold">

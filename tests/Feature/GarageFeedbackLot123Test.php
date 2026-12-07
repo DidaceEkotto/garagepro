@@ -466,4 +466,38 @@ class GarageFeedbackLot123Test extends TestCase
             $this->actingAs($owner, 'web')->get($url)->assertOk();
         }
     }
+
+    public function test_repair_order_creates_or_reuses_vehicle_from_free_text_vin(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'VIN Client',
+            'phone' => '699123456',
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->post('/ordres-reparation', [
+                'agency_id' => $agency->id,
+                'customer_id' => $customer->id,
+                'vehicle_vin' => 'jtdbr32e000999888',
+                'vehicle_brand' => 'Toyota',
+                'vehicle_license_plate' => 'lt-888-mc',
+                'vehicle_mileage' => 92000,
+                'customer_complaint' => 'Contrôle injection',
+            ])
+            ->assertRedirect();
+
+        $vehicle = Vehicle::where('tenant_id', $tenant->id)
+            ->where('vin', 'JTDBR32E000999888')
+            ->firstOrFail();
+
+        $this->assertSame($customer->id, $vehicle->customer_id);
+        $this->assertSame('LT-888-MC', $vehicle->license_plate);
+
+        $ro = RepairOrder::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertSame($vehicle->id, $ro->vehicle_id);
+    }
 }

@@ -1,5 +1,6 @@
 <script setup>
 import DatePickerInput from '@/Components/DatePickerInput.vue';
+import SearchableSelectAutocomplete from '@/Components/SearchableSelectAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useOfflineSync } from '@/composables/useOfflineSync';
@@ -333,12 +334,14 @@ async function createVehicle() {
             <form @submit.prevent="createVehicle">
                 <div class="mb-3">
                     <label class="form-label small fw-semibold">Affecter au client <span class="text-danger">*</span></label>
-                    <select v-model="form.customer_id" class="form-select" required>
-                        <option value="">-- Choisir un client --</option>
-                        <option v-for="c in selectableCustomers" :key="c.id" :value="c.id">
-                            {{ c.name }} {{ c.first_name || '' }} <template v-if="c.phone">({{ c.phone }})</template>
-                        </option>
-                    </select>
+                    <SearchableSelectAutocomplete
+                        v-model="form.customer_id"
+                        :options="selectableCustomers"
+                        :format-option="(c) => [c.name, c.first_name, c.phone ? `(${c.phone})` : ''].filter(Boolean).join(' ')"
+                        placeholder="Commencer à saisir le nom du client..."
+                        empty-text="Aucun client trouvé."
+                        required
+                    />
                     <div v-if="form.errors.customer_id" class="text-danger small mt-1">{{ form.errors.customer_id }}</div>
                 </div>
 
@@ -443,12 +446,14 @@ async function createVehicle() {
             <form v-if="editingVehicle" @submit.prevent="updateVehicle">
                 <div class="mb-3">
                     <label class="form-label small fw-semibold">Client affecté <span class="text-danger">*</span></label>
-                    <select v-model="editForm.customer_id" class="form-select" required>
-                        <option value="">-- Choisir un client --</option>
-                        <option v-for="c in customers" :key="c.id" :value="c.id">
-                            {{ c.name }} {{ c.first_name ?? '' }} ({{ c.phone }})
-                        </option>
-                    </select>
+                    <SearchableSelectAutocomplete
+                        v-model="editForm.customer_id"
+                        :options="customers"
+                        :format-option="(c) => [c.name, c.first_name, c.phone ? `(${c.phone})` : ''].filter(Boolean).join(' ')"
+                        placeholder="Commencer à saisir le nom du client..."
+                        empty-text="Aucun client trouvé."
+                        required
+                    />
                 </div>
                 <div class="row g-2 mb-3">
                     <div class="col-md-4">

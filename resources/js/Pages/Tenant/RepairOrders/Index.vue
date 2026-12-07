@@ -1,4 +1,5 @@
 <script setup>
+import SearchableSelectAutocomplete from '@/Components/SearchableSelectAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/composables/useConfirm';
@@ -21,6 +22,51 @@ const props = defineProps({
 
 const { askConfirm } = useConfirm();
 const previewOrder = ref(null);
+const vinDropdownOpen = ref(false);
+
+const matchingVinVehicles = computed(() => {
+    const q = String(createForm.vehicle_vin || '').trim().toLowerCase();
+    const list = (props.vehicles ?? []).filter((v) => v.vin || v.license_plate);
+    if (!q) return list.slice(0, 15);
+    return list
+        .filter((v) => {
+            const vin = String(v.vin || '').toLowerCase();
+            const plate = String(v.license_plate || '').toLowerCase();
+            const brand = String(v.brand || '').toLowerCase();
+            return vin.includes(q) || plate.includes(q) || brand.includes(q);
+        })
+        .slice(0, 15);
+});
+
+function customerNameById(customerId) {
+    const c = (props.customers ?? []).find((item) => Number(item.id) === Number(customerId));
+    return c?.name || '';
+}
+
+function selectVinVehicle(v) {
+    createForm.customer_id = v.customer_id ?? createForm.customer_id;
+    nextTick(() => {
+        createForm.vehicle_id = v.id;
+        createForm.vehicle_brand = v.brand ?? '';
+        createForm.vehicle_vin = v.vin ?? '';
+        createForm.vehicle_license_plate = v.license_plate ?? '';
+        createForm.vehicle_mileage = v.mileage ?? '';
+        createForm.vehicle_first_registration_date = v.first_registration_date ? String(v.first_registration_date).slice(0, 10) : '';
+        syncVehicleSelect2();
+    });
+    vinDropdownOpen.value = false;
+}
+
+function onVinInput(e) {
+    createForm.vehicle_vin = e.target.value;
+    vinDropdownOpen.value = true;
+}
+
+function onVinBlur() {
+    setTimeout(() => {
+        vinDropdownOpen.value = false;
+    }, 160);
+}
 
 const selectedOrderId = ref(null);
 const activeTab = usePersistentTab('tab', 'parts_labor', ['parts_labor', 'diagnostic', 'task']);
@@ -716,10 +762,14 @@ function submitTask() {
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Client</label>
-                        <select v-model="createForm.customer_id" class="form-select" required>
-                            <option value="">-- Choisir un client --</option>
-                            <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option>
-                        </select>
+                        <SearchableSelectAutocomplete
+                            v-model="createForm.customer_id"
+                            :options="customers"
+                            :format-option="(c) => [c.name, [c.phone, c.billing_code].filter(Boolean).join(' · ')].filter(Boolean).join(' — ')"
+                            placeholder="Commencer à saisir le nom du client..."
+                            empty-text="Aucun client trouvé."
+                            required
+                        />
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">Véhicule (facultatif)</label>
@@ -745,15 +795,41 @@ function submitTask() {
                         <i class="bi bi-car-front-fill me-1"></i>Informations véhicule &amp; date d'ouverture de l'OR
                     </div>
                     <div class="row g-2">
-                        <div class="col-md-6">
+                        <div class="col-md-6 position-relative">
                             <label class="form-label small">N° de Châssis (VIN) <span v-if="createForm.vehicle_id" class="text-danger">*</span></label>
                             <input
-                                v-model="createForm.vehicle_vin"
+                                :value="createForm.vehicle_vin"
                                 type="text"
-                                class="form-control form-control-sm"
-                                placeholder="Ex: JTDBR32E000123456"
+                                class="form-control form-control-sm text-uppercase"
+                                placeholder="Saisir le VIN (autocomplétion ou libre)..."
                                 :required="Boolean(createForm.vehicle_id)"
+                                autocomplete="off"
+                                @focus="vinDropdownOpen = true"
+                                @blur="onVinBlur"
+                                @input="onVinInput"
                             />
+                            <div
+                                v-if="vinDropdownOpen && matchingVinVehicles.length"
+                                class="dropdown-menu show w-100 shadow-sm border mt-1 p-0"
+                                style="max-height: 200px; overflow-y: auto; z-index: 1065;"
+                            >
+                                <button
+                                    v-for="v in matchingVinVehicles"
+                                    :key="`vin-${v.id}`"
+                                    type="button"
+                                    class="dropdown-item py-2 small"
+                                    @mousedown.prevent="selectVinVehicle(v)"
+                                >
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="fw-bold text-primary">{{ v.vin || 'Sans VIN' }}</span>
+                                        <span class="badge bg-light text-dark border">{{ v.license_plate }}</span>
+                                    </div>
+                                    <div class="text-muted" style="font-size: 0.74rem;">
+                                        {{ [v.brand, v.model].filter(Boolean).join(' ') }}
+                                        <span v-if="customerNameById(v.customer_id)"> · Client : <strong>{{ customerNameById(v.customer_id) }}</strong></span>
+                                    </div>
+                                </button>
+                            </div>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small">Marque (optionnel)</label>
