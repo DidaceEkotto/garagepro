@@ -245,24 +245,31 @@ function submitMovement() {
             </div>
         </div>
 
-        <!-- Alertes stock bas + réapprovisionnement 1-clic sur la Marketplace -->
-        <div v-if="lowStockRestockSuggestions.length" class="card border-0 shadow-sm border-start border-4 border-danger mb-4">
+        <!-- Alertes seuil de stock (signalement simple si stock > 0, Marketplace uniquement si rupture = 0) -->
+        <div v-if="lowStockRestockSuggestions.length" class="card border-0 shadow-sm border-start border-4 border-warning mb-4">
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div>
-                    <h2 class="h6 fw-bold text-danger mb-0">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>Alertes Stock Bas &amp; Réapprovisionnement 1-clic Marketplace
+                    <h2 class="h6 fw-bold text-warning-emphasis mb-0">
+                        <i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>Alertes Seuil de Stock
                     </h2>
-                    <p class="text-muted small mb-0">Pièces sous seuil critique avec offres partenaires disponibles à commander immédiatement</p>
+                    <p class="text-muted small mb-0">Signalement des pièces ayant atteint le seuil minimum (facturation toujours possible tant que le stock &gt; 0 ; recherche Marketplace uniquement en rupture de stock).</p>
                 </div>
-                <a href="/marketplace" class="btn btn-outline-primary btn-sm">Voir la Marketplace</a>
             </div>
             <div class="card-body py-2">
                 <div v-for="item in lowStockRestockSuggestions" :key="item.part_id" class="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 border-bottom">
                     <div class="small">
                         <strong>{{ item.name }}</strong> <span class="text-muted">({{ item.sku }})</span>
-                        <span class="badge bg-danger ms-2">Stock : {{ item.quantity_on_hand }} / Seuil : {{ item.min_threshold }}</span>
+                        <span class="badge ms-2" :class="item.quantity_on_hand <= 0 ? 'bg-danger' : 'bg-warning text-dark'">
+                            Stock : {{ item.quantity_on_hand }} / Seuil : {{ item.min_threshold }}
+                        </span>
+                        <span v-if="item.quantity_on_hand > 0" class="text-success small ms-2 fw-semibold">
+                            <i class="bi bi-check-circle me-1"></i>Disponible pour facturation
+                        </span>
+                        <span v-else class="text-danger small ms-2 fw-semibold">
+                            <i class="bi bi-x-circle me-1"></i>Rupture de stock
+                        </span>
                     </div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div v-if="item.quantity_on_hand <= 0" class="d-flex flex-wrap align-items-center gap-2">
                         <template v-if="item.offers?.length">
                             <button
                                 v-for="offer in item.offers.slice(0, 2)"
@@ -304,20 +311,21 @@ function submitMovement() {
                                 </td>
                                 <td class="small">{{ p.agency?.name }}</td>
                                 <td>
-                                    <span class="badge" :class="p.quantity_on_hand <= p.min_threshold ? 'bg-danger' : 'bg-success'">
+                                    <span class="badge" :class="p.quantity_on_hand <= 0 ? 'bg-danger' : (p.quantity_on_hand <= p.min_threshold ? 'bg-warning text-dark' : 'bg-success')">
                                         {{ p.quantity_on_hand }}
                                     </span>
-                                    <span v-if="p.quantity_on_hand <= p.min_threshold" class="small text-danger ms-1">Alerte</span>
+                                    <span v-if="p.quantity_on_hand <= 0" class="small text-danger ms-1">Rupture</span>
+                                    <span v-else-if="p.quantity_on_hand <= p.min_threshold" class="small text-warning-emphasis ms-1">Seuil bas</span>
                                 </td>
                                 <td>{{ p.quantity_reserved }}</td>
                                 <td class="text-end">{{ new Intl.NumberFormat('fr-FR').format(p.selling_price) }} FCFA</td>
                                 <td class="text-end">
                                     <div class="d-inline-flex gap-1">
                                         <button
-                                            v-if="p.quantity_on_hand <= p.min_threshold"
+                                            v-if="p.quantity_on_hand <= 0"
                                             type="button"
                                             class="btn btn-outline-warning btn-sm"
-                                            title="Chercher cette pièce chez un autre garage (B2B)"
+                                            title="Rupture : chercher cette pièce à l'extérieur (Marketplace B2B)"
                                             @click="searchB2B(p.name)"
                                         >
                                             <i class="bi bi-shop me-1"></i>B2B
