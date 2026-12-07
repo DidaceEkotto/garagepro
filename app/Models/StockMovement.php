@@ -33,4 +33,14 @@ class StockMovement extends Model
     {
         return $this->belongsTo(Employee::class, 'requested_by_employee_id');
     }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function repairOrder(): BelongsTo
+    {
+        return $this->belongsTo(RepairOrder::class);
+    }
 }

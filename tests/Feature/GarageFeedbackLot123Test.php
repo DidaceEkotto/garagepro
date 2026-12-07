@@ -394,4 +394,76 @@ class GarageFeedbackLot123Test extends TestCase
         $invoice = Invoice::where('repair_order_id', $ro->id)->firstOrFail();
         $this->assertSame(50000, (int) $invoice->deposit_deducted);
     }
+
+    public function test_all_tenant_get_pages_render_without_relation_or_server_errors(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Smoke Client',
+            'phone' => '699000999',
+        ]);
+        $vehicle = Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'license_plate' => 'LT-999-ZZ',
+            'brand' => 'Toyota',
+            'model' => 'Hilux',
+        ]);
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'order_number' => 'OR-YDE-2026-0777',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+        ]);
+        $part = Part::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'sku' => 'SKU-SMK-01',
+            'name' => 'Filtre Smoke',
+            'category' => 'piece',
+            'condition' => 'neuve',
+            'quantity_on_hand' => 5,
+            'min_threshold' => 1,
+            'purchase_price' => 5000,
+            'selling_price' => 8000,
+        ]);
+        StockMovement::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'part_id' => $part->id,
+            'repair_order_id' => $ro->id,
+            'user_id' => $owner->id,
+            'type' => 'sortie_or',
+            'quantity' => -1,
+            'unit_cost' => 5000,
+            'reference' => $ro->order_number,
+        ]);
+
+        $routes = [
+            '/tableau-de-bord',
+            '/agences',
+            '/clients',
+            '/vehicules',
+            '/receptions',
+            '/rendez-vous',
+            '/planning-atelier',
+            '/rappels-entretien',
+            '/inspections',
+            '/ordres-reparation',
+            '/devis',
+            '/stock',
+            '/approvisionnement',
+            '/factures',
+            '/rapports',
+        ];
+
+        foreach ($routes as $url) {
+            $this->actingAs($owner, 'web')->get($url)->assertOk();
+        }
+    }
 }
