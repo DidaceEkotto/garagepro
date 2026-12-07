@@ -16,10 +16,13 @@ use App\Models\RepairOrder;
 use App\Models\StockMovement;
 use App\Models\SubcontractIntervention;
 use App\Models\VehicleReception;
+use App\Services\AccountingService;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -210,6 +213,32 @@ class ReportController extends Controller
         $agedData = $this->buildCaAndAgedBalance($fromDate, $toDate, $filterCustomerId, $paymentStatusFilter);
         $customersList = Customer::orderBy('name')->get(['id', 'name', 'phone']);
 
+        $repairOrdersList = RepairOrder::with(['customer:id,name,billing_code', 'vehicle:id,license_plate'])
+            ->latest('id')
+            ->take(100)
+            ->get(['id', 'order_number', 'customer_id', 'vehicle_id', 'agency_id', 'status']);
+
+        $clientAdvances = Payment::with(['agency:id,name', 'payable'])
+            ->where('payable_type', RepairOrder::class)
+            ->where('status', Payment::STATUS_SUCCESS)
+            ->latest('paid_at')
+            ->take(25)
+            ->get()
+            ->map(function (Payment $p) {
+                $ro = $p->payable instanceof RepairOrder ? $p->payable->loadMissing('customer:id,name,billing_code') : null;
+
+                return [
+                    'id' => $p->id,
+                    'paid_at' => $p->paid_at?->toDateString() ?? $p->created_at?->toDateString(),
+                    'order_number' => $ro?->order_number ?? $p->reference_code,
+                    'customer_name' => $ro?->customer?->name ?? 'Client',
+                    'billing_code' => $ro?->customer?->billing_code,
+                    'description' => $p->raw_response['description'] ?? 'Avance / Paiement client',
+                    'amount' => $p->amount,
+                ];
+            })
+            ->values();
+
         return Inertia::render('Tenant/Reports/Index', [
             'stats' => [
                 'todayRevenue' => $todayRevenue,
@@ -225,6 +254,8 @@ class ReportController extends Controller
             ],
             'monthlyComparison' => $monthlyComparison,
             'expenses' => Expense::with('agency')->latest('expense_date')->take(25)->get(),
+            'clientAdvances' => $clientAdvances,
+            'repairOrders' => $repairOrdersList,
             'agencies' => $agencies,
             'customers' => $customersList,
             'caFilters' => [
@@ -389,22 +420,96 @@ class ReportController extends Controller
         ];
     }
 
-    public function storeExpense(Request $request, TenantContext $tenantContext): RedirectResponse
+    public function storeExpense(Request $request, TenantContext $tenantContext, AccountingService $accounting): RedirectResponse
     {
         if (! $request->user('web')->can('reports.view')) {
             abort(403);
         }
 
+        $tenantId = $tenantContext->id();
+
         $data = $request->validate([
             'agency_id' => ['nullable', 'integer'],
             'category' => ['required', 'string', 'max:80'],
+            'repair_order_id' => ['nullable', 'integer', Rule::exists('repair_orders', 'id')->where('tenant_id', $tenantId)],
+            'order_number' => ['nullable', 'string', 'max:60'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'integer', 'min:1'],
             'expense_date' => ['required', 'date'],
         ]);
 
+        if ($data['category'] === 'avance_client') {
+            $order = null;
+            if (! empty($data['repair_order_id'])) {
+                $order = RepairOrder::with('customer')->find($data['repair_order_id']);
+            } elseif (! empty($data['order_number'])) {
+                $ordNum = strtoupper(trim((string) $data['order_number']));
+                $order = RepairOrder::with('customer')
+                    ->where('tenant_id', $tenantId)
+                    ->whereRaw('UPPER(order_number) = ?', [$ordNum])
+                    ->first();
+            }
+
+            if (! $order) {
+                return back()->withErrors([
+                    'repair_order_id' => 'Veuillez sélectionner un N° d\'OR valide pour enregistrer une avance ou un paiement client.',
+                ]);
+            }
+
+            $payment = Payment::create([
+                'tenant_id' => $tenantId,
+                'agency_id' => $order->agency_id ?? $data['agency_id'] ?? null,
+                'payable_type' => RepairOrder::class,
+                'payable_id' => $order->id,
+                'payment_method' => 'especes',
+                'amount' => (int) $data['amount'],
+                'currency' => 'XAF',
+                'status' => Payment::STATUS_SUCCESS,
+                'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+                'reference_code' => $order->order_number,
+                'paid_at' => Carbon::parse($data['expense_date'])->setTimeFrom(now()),
+                'raw_response' => [
+                    'source' => 'rapports_avance',
+                    'description' => $data['description'],
+                    'billing_code' => $order->customer?->billing_code,
+                    'customer_name' => $order->customer?->name,
+                ],
+            ]);
+
+            $tenant = $tenantContext->getTenant();
+            $billingCode = $order->customer?->billing_code;
+            $customerLabel = trim(($billingCode ? "{$billingCode} - " : '').($order->customer?->name ?? 'Client'));
+
+            if ($tenant) {
+                try {
+                    $accounting->postEntry(
+                        tenant: $tenant,
+                        journalCode: 'CA',
+                        label: "Avance / Paiement {$order->order_number} ({$customerLabel}) — {$data['description']}",
+                        lines: [
+                            ['account_code' => '571', 'debit' => (int) $data['amount'], 'credit' => 0],
+                            ['account_code' => '411', 'debit' => 0, 'credit' => (int) $data['amount'], 'auxiliary_label' => $customerLabel],
+                        ],
+                        agencyId: $order->agency_id ?? $data['agency_id'] ?? null,
+                        entryDate: $data['expense_date'],
+                        sourceType: Payment::class,
+                        sourceId: $payment->id,
+                        createdBy: $request->user('web')?->id,
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('Advance accounting entry failed (non-blocking)', ['error' => $e->getMessage()]);
+                }
+            }
+
+            AuditLog::record('repair_order.advance_recorded', subject: $payment, actor: $request->user('web'), tenantId: $tenantId, request: $request);
+
+            $codeInfo = $billingCode ? " (Compte {$billingCode})" : '';
+
+            return back()->with('success', "Avance / paiement enregistré sur l'OR {$order->order_number}{$codeInfo}.");
+        }
+
         $expense = Expense::create([
-            'tenant_id' => $tenantContext->id(),
+            'tenant_id' => $tenantId,
             'agency_id' => $data['agency_id'] ?? null,
             'created_by' => $request->user('web')->id,
             'category' => $data['category'],
@@ -413,7 +518,7 @@ class ReportController extends Controller
             'expense_date' => $data['expense_date'],
         ]);
 
-        AuditLog::record('expense.created', subject: $expense, actor: $request->user('web'), tenantId: $tenantContext->id(), request: $request);
+        AuditLog::record('expense.created', subject: $expense, actor: $request->user('web'), tenantId: $tenantId, request: $request);
 
         return back()->with('success', 'Dépense enregistrée et intégrée au calcul du bénéfice mensuel.');
     }

@@ -325,4 +325,73 @@ class GarageFeedbackLot123Test extends TestCase
             ->get("/approvisionnement/{$po->id}/pdf")
             ->assertOk();
     }
+
+    public function test_agency_auto_code_on_or_and_client_advance_in_reports(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        // Create second agency without code -> auto-generates AG02
+        $this->actingAs($owner, 'web')
+            ->post('/agences', [
+                'name' => 'Agence Douala Akwa',
+            ])
+            ->assertRedirect();
+
+        $agency2 = Agency::where('tenant_id', $tenant->id)->where('name', 'Agence Douala Akwa')->firstOrFail();
+        $this->assertSame('AG02', $agency2->code);
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency2->id,
+            'name' => 'Client Avance',
+            'billing_code' => '411-AV01',
+            'phone' => '699111222',
+        ]);
+
+        // Create OR on agency2 -> OR-AG02-...
+        $this->actingAs($owner, 'web')
+            ->post('/ordres-reparation', [
+                'agency_id' => $agency2->id,
+                'customer_id' => $customer->id,
+                'customer_complaint' => 'Révision moteur',
+            ])
+            ->assertRedirect();
+
+        $ro = RepairOrder::where('tenant_id', $tenant->id)->where('agency_id', $agency2->id)->firstOrFail();
+        $this->assertStringStartsWith('OR-AG02-', $ro->order_number);
+
+        // Record client advance via /rapports/depenses
+        $this->actingAs($owner, 'web')
+            ->post('/rapports/depenses', [
+                'agency_id' => $agency2->id,
+                'category' => 'avance_client',
+                'repair_order_id' => $ro->id,
+                'description' => 'Avance sur travaux',
+                'amount' => 50000,
+                'expense_date' => now()->toDateString(),
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('payments', [
+            'tenant_id' => $tenant->id,
+            'payable_type' => RepairOrder::class,
+            'payable_id' => $ro->id,
+            'amount' => 50000,
+            'reference_code' => $ro->order_number,
+        ]);
+        $this->assertDatabaseCount('expenses', 0);
+
+        // Invoicing the OR auto-deducts the 50,000 advance
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/facturer", [
+                'type' => Invoice::TYPE_INVOICE,
+                'items' => [
+                    ['type' => 'main_oeuvre', 'description' => 'Révision', 'quantity' => 1, 'unit_price' => 100000],
+                ],
+            ])
+            ->assertRedirect();
+
+        $invoice = Invoice::where('repair_order_id', $ro->id)->firstOrFail();
+        $this->assertSame(50000, (int) $invoice->deposit_deducted);
+    }
 }

@@ -95,6 +95,10 @@ class RepairOrderController extends Controller
             $diagnosticEndedAt = $diagnosticAction === 'finish' ? now() : null;
 
             $agency = Agency::find($data['agency_id']);
+            $agencyCode = trim((string) ($agency?->code ?? ''));
+            if ($agencyCode === '' && $agency) {
+                $agencyCode = 'AG'.str_pad((string) $agency->id, 2, '0', STR_PAD_LEFT);
+            }
 
             // Met à jour la fiche véhicule avec les informations saisies à l'ouverture de l'OR
             $vehicle = ! empty($data['vehicle_id']) ? Vehicle::find($data['vehicle_id']) : null;
@@ -130,7 +134,7 @@ class RepairOrderController extends Controller
                 'reception_id' => $data['reception_id'] ?? null,
                 'assigned_mechanic_id' => $data['assigned_mechanic_id'] ?? null,
                 'tenant_id' => $tenantId,
-                'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agency?->code),
+                'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agencyCode),
                 'status' => $status,
                 'priority' => $data['priority'] ?? 'normale',
                 'customer_complaint' => $data['customer_complaint'] ?? null,
@@ -404,13 +408,18 @@ class RepairOrderController extends Controller
         }
 
         $agency = Agency::find($reception->agency_id);
+        $agencyCode = trim((string) ($agency?->code ?? ''));
+        if ($agencyCode === '' && $agency) {
+            $agencyCode = 'AG'.str_pad((string) $agency->id, 2, '0', STR_PAD_LEFT);
+        }
+
         $order = RepairOrder::create([
             'tenant_id' => $tenantId,
             'agency_id' => $reception->agency_id,
             'customer_id' => $reception->customer_id,
             'vehicle_id' => $reception->vehicle_id,
             'reception_id' => $reception->id,
-            'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agency?->code),
+            'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agencyCode),
             'status' => RepairOrder::STATUS_PENDING,
             'priority' => 'normale',
             'customer_complaint' => $reception->notes,

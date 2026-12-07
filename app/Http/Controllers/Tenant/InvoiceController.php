@@ -121,6 +121,15 @@ class InvoiceController extends Controller
             $vat = (int) round(($netHt * (float) $tenant->vat_rate) / 100);
             $totalTtc = $netHt + $vat;
 
+            $depositDeducted = (int) ($validated['deposit_deducted'] ?? 0);
+            if ($depositDeducted === 0) {
+                $roAdvances = (int) \App\Models\Payment::where('payable_type', RepairOrder::class)
+                    ->where('payable_id', $repairOrder->id)
+                    ->where('status', \App\Models\Payment::STATUS_SUCCESS)
+                    ->sum('amount');
+                $depositDeducted = min($totalTtc, $roAdvances);
+            }
+
             $invoice = Invoice::create([
                 'tenant_id' => $tenant->id,
                 'agency_id' => $repairOrder->agency_id,
@@ -137,7 +146,7 @@ class InvoiceController extends Controller
                 'subtotal_ht' => $subtotal,
                 'discount_amount' => $discount,
                 'vat_amount' => $vat,
-                'deposit_deducted' => (int) ($validated['deposit_deducted'] ?? 0),
+                'deposit_deducted' => $depositDeducted,
                 'total_ttc' => $totalTtc,
                 'paid_amount' => 0,
                 'issued_at' => now(),

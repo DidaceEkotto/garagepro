@@ -62,6 +62,15 @@ class TenantMenuCatalog
 
             // 2. Clients & Opérations Atelier
             [
+                'key' => 'agencies',
+                'label' => 'Agences',
+                'icon' => 'bi-building',
+                'group' => 'Clients & Atelier',
+                'prefixes' => ['agences'],
+                'permissions' => ['agencies.view', 'agencies.manage'],
+                'types' => [Tenant::TYPE_GARAGE, Tenant::TYPE_TECHNICAL_CENTER, Tenant::TYPE_INSURANCE],
+            ],
+            [
                 'key' => 'clients',
                 'label' => 'Clients / Assurés',
                 'icon' => 'bi-people',
@@ -274,15 +283,6 @@ class TenantMenuCatalog
             ],
 
             // 5. Administration
-            [
-                'key' => 'agencies',
-                'label' => 'Agences',
-                'icon' => 'bi-building',
-                'group' => 'Administration',
-                'prefixes' => ['agences'],
-                'permissions' => ['agencies.view', 'agencies.manage'],
-                'types' => [Tenant::TYPE_GARAGE, Tenant::TYPE_TECHNICAL_CENTER, Tenant::TYPE_INSURANCE],
-            ],
             [
                 'key' => 'professionals',
                 'label' => 'Professionnels & Équipe',

@@ -451,6 +451,7 @@ const menuGroups = computed(() => {
         {
             title: currentType === 'centre_technique' ? t('layoutExtra.technicalControlGroup') : (currentType === 'assurance' ? t('layoutExtra.insuranceGroup') : t('layout.workshop')),
             items: [
+                { label: t('layoutExtra.agencies'), href: '/agences', icon: 'bi-building', permissions: ['agencies.view', 'agencies.manage'] },
                 { label: currentType === 'assurance' ? t('layoutExtra.insured') : t('layout.customers'), href: '/clients', icon: 'bi-people', permissions: ['clients.view', 'clients.manage'] },
                 { label: t('layoutExtra.vehicles'), href: '/vehicules', icon: 'bi-car-front', permissions: ['clients.view', 'clients.manage'] },
                 { label: t('layout.receptions'), href: '/receptions', icon: 'bi-clipboard-check', permissions: ['receptions.manage'], types: ['garage'] },
@@ -479,7 +480,6 @@ const menuGroups = computed(() => {
         {
             title: t('layout.settings'),
             items: [
-                { label: t('layoutExtra.agencies'), href: '/agences', icon: 'bi-building', permissions: ['agencies.view', 'agencies.manage'] },
                 { label: t('layout.professionals'), href: '/professionnels', icon: 'bi-person-plus', permissions: ['users.view', 'users.manage'] },
                 { label: t('layout.hr'), href: '/rh', icon: 'bi-person-badge', permissions: ['hr.manage'] },
                 { label: t('layoutExtra.messaging'), href: '/messagerie', icon: 'bi-chat-dots', permissions: [], badge: unreadMessagesCount.value },

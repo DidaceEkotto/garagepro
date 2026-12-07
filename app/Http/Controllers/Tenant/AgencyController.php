@@ -40,8 +40,16 @@ class AgencyController extends Controller
             return back()->with('error', 'Les comptes Vendeur de Pièces Détachées sont limités à une seule agence.');
         }
 
+        $validated = $request->validated();
+        $code = strtoupper(trim((string) ($validated['code'] ?? '')));
+        if ($code === '') {
+            $nextIdx = Agency::where('tenant_id', $tenantContext->id())->count() + 1;
+            $code = 'AG'.str_pad((string) $nextIdx, 2, '0', STR_PAD_LEFT);
+        }
+
         $agency = Agency::create([
-            ...$request->validated(),
+            ...$validated,
+            'code' => $code,
             'tenant_id' => $tenantContext->id(),
             'is_main' => false,
             'is_active' => true,

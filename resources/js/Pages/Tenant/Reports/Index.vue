@@ -1,4 +1,5 @@
 <script setup>
+import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
@@ -8,6 +9,8 @@ const props = defineProps({
     stats: Object,
     monthlyComparison: { type: Array, default: () => [] },
     expenses: { type: Array, default: () => [] },
+    clientAdvances: { type: Array, default: () => [] },
+    repairOrders: { type: Array, default: () => [] },
     agencies: { type: Array, default: () => [] },
     customers: { type: Array, default: () => [] },
     caFilters: { type: Object, default: () => ({ from: '', to: '', customer_id: '', payment_status: 'all' }) },
@@ -101,10 +104,15 @@ const liveDiscrepancy = computed(() => {
 const expenseForm = useForm({
     agency_id: props.agencies?.[0]?.id ?? '',
     category: 'loyer',
+    repair_order_id: '',
     description: '',
     amount: 0,
     expense_date: new Date().toISOString().slice(0, 10),
 });
+
+const selectedAdvanceOrder = computed(() =>
+    (props.repairOrders ?? []).find((ro) => Number(ro.id) === Number(expenseForm.repair_order_id)) ?? null
+);
 
 const maxBarAmount = computed(() => {
     const values = props.monthlyComparison.flatMap((m) => [m.revenue, m.totalExpenses]);
@@ -118,7 +126,7 @@ function fmt(n) {
 function submitExpense() {
     expenseForm.post('/rapports/depenses', {
         onSuccess: () => {
-            expenseForm.reset('description', 'amount');
+            expenseForm.reset('repair_order_id', 'description', 'amount');
             window.bootstrap?.Modal.getInstance(document.getElementById('modalAddExpense'))?.hide();
         },
     });
@@ -430,6 +438,32 @@ function submitExpense() {
             </div>
         </div>
 
+        <!-- Avances & Paiements clients par OR -->
+        <div v-if="clientAdvances.length" class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white fw-bold text-success">
+                <i class="bi bi-cash-stack me-2"></i>Avances &amp; Paiements clients enregistrés sur OR
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr><th>Date</th><th>N° OR</th><th>Client / Compte comptable</th><th>Description</th><th class="text-end">Montant</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="adv in clientAdvances" :key="`adv-${adv.id}`">
+                            <td class="small">{{ adv.paid_at ? new Date(adv.paid_at).toLocaleDateString('fr-FR') : '-' }}</td>
+                            <td class="fw-bold text-primary">{{ adv.order_number }}</td>
+                            <td>
+                                <span class="fw-semibold">{{ adv.customer_name }}</span>
+                                <span v-if="adv.billing_code" class="badge bg-light text-dark border ms-1">{{ adv.billing_code }}</span>
+                            </td>
+                            <td>{{ adv.description }}</td>
+                            <td class="text-end fw-semibold text-success">+{{ fmt(adv.amount) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <!-- Dernières dépenses enregistrées -->
         <div v-if="expenses.length" class="card border-0 shadow-sm">
             <div class="card-header bg-white fw-bold">Dernières dépenses / charges diverses</div>
@@ -450,7 +484,7 @@ function submitExpense() {
             </div>
         </div>
 
-        <StaticModal id="modalAddExpense" title="Enregistrer une dépense mensuelle">
+        <StaticModal id="modalAddExpense" title="Enregistrer une dépense ou une avance client">
             <form @submit.prevent="submitExpense">
                 <div class="row g-2 mb-3">
                     <div class="col-md-6">
@@ -460,6 +494,7 @@ function submitExpense() {
                             <option value="electricite_eau">Électricité / Eau / Internet</option>
                             <option value="outillage">Outillage &amp; Équipement</option>
                             <option value="transport">Transport &amp; Logistique</option>
+                            <option value="avance_client">Avance / Paiement client (OR)</option>
                             <option value="autres">Autres charges</option>
                         </select>
                     </div>
@@ -468,9 +503,32 @@ function submitExpense() {
                         <input v-model="expenseForm.expense_date" type="date" class="form-control" required />
                     </div>
                 </div>
+                <div v-if="expenseForm.category === 'avance_client'" class="mb-3 p-2 rounded border bg-light">
+                    <label class="form-label small fw-semibold">Numéro d'OR <span class="text-danger">*</span></label>
+                    <RepairOrderAutocomplete
+                        v-model="expenseForm.repair_order_id"
+                        :repair-orders="repairOrders"
+                        value-field="id"
+                        placeholder="Rechercher un N° d'OR (ex: OR-AG01-...)"
+                        :is-invalid="Boolean(expenseForm.errors.repair_order_id)"
+                        required
+                    />
+                    <div v-if="expenseForm.errors.repair_order_id" class="text-danger small mt-1">{{ expenseForm.errors.repair_order_id }}</div>
+                    <div v-if="selectedAdvanceOrder" class="small text-success mt-1 fw-semibold">
+                        <i class="bi bi-person-check me-1"></i>
+                        Client : {{ selectedAdvanceOrder.customer?.name }}
+                        <span v-if="selectedAdvanceOrder.customer?.billing_code"> (Compte : {{ selectedAdvanceOrder.customer.billing_code }})</span>
+                    </div>
+                </div>
                 <div class="mb-3">
                     <label class="form-label small">Description</label>
-                    <input v-model="expenseForm.description" type="text" class="form-control" placeholder="Ex: Facture ENEO / Loyer mois..." required />
+                    <input
+                        v-model="expenseForm.description"
+                        type="text"
+                        class="form-control"
+                        :placeholder="expenseForm.category === 'avance_client' ? 'Ex: Avance sur travaux / Paiement facture...' : 'Ex: Facture ENEO / Loyer mois...'"
+                        required
+                    />
                 </div>
                 <div class="mb-4">
                     <label class="form-label small">Montant (FCFA)</label>
