@@ -115,19 +115,21 @@ class PublicTrackingController extends Controller
             ->firstOrFail();
 
         $quotes = Quote::withoutTenantScope()
-            ->with(['items:id,quote_id,type,description,quantity,unit_price,total_ht'])
+            ->with(['items:id,quote_id,type,description,quantity,unit_price,total_price'])
             ->where('tenant_id', $order->tenant_id)
             ->where(function ($q) use ($order) {
-                $q->where('repair_order_id', $order->id)
-                    ->orWhere(function ($sub) use ($order) {
+                $q->where('repair_order_id', $order->id);
+                if ($order->vehicle_id && $order->customer_id) {
+                    $q->orWhere(function ($sub) use ($order) {
                         $sub->whereNull('repair_order_id')
                             ->where('vehicle_id', $order->vehicle_id)
                             ->where('customer_id', $order->customer_id);
                     });
+                }
             })
             ->latest()
             ->take(5)
-            ->get(['id', 'quote_number', 'version', 'status', 'total_ht', 'vat_amount', 'total_ttc', 'notes', 'created_at']);
+            ->get(['id', 'quote_number', 'version', 'status', 'subtotal_ht', 'vat_amount', 'total_ttc', 'notes', 'created_at']);
 
         return Inertia::render('Public/RepairOrderTracking', [
             'order' => [

@@ -175,7 +175,7 @@ function fmt(n) {
                             <ul v-if="q.items?.length" class="list-group list-group-flush small mb-3 border rounded">
                                 <li v-for="it in q.items" :key="it.id" class="list-group-item d-flex justify-content-between">
                                     <span>{{ it.description }} (×{{ it.quantity }})</span>
-                                    <span class="fw-semibold">{{ fmt(it.total_ht) }} FCFA</span>
+                                    <span class="fw-semibold">{{ fmt(it.total_price ?? it.total_ht) }} FCFA</span>
                                 </li>
                             </ul>
 

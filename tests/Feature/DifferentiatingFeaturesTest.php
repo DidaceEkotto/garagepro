@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Quote;
+use App\Models\QuoteItem;
 use App\Models\RepairOrder;
 use App\Models\Tenant;
 use App\Models\User;
@@ -74,9 +75,19 @@ class DifferentiatingFeaturesTest extends TestCase
             'quote_number' => 'DEV-2026-0001',
             'version' => 1,
             'status' => Quote::STATUS_SENT,
-            'total_ht' => 25000,
+            'subtotal_ht' => 25000,
             'vat_amount' => 0,
             'total_ttc' => 25000,
+        ]);
+
+        QuoteItem::create([
+            'tenant_id' => $tenant->id,
+            'quote_id' => $quote->id,
+            'type' => 'piece',
+            'description' => 'Jeu de plaquettes avant',
+            'quantity' => 1,
+            'unit_price' => 25000,
+            'total_price' => 25000,
         ]);
 
         // 1. Carnet d'entretien numérique public
@@ -89,7 +100,13 @@ class DifferentiatingFeaturesTest extends TestCase
         $this->get("/suivi/{$order->tracking_token}")
             ->assertStatus(200)
             ->assertSee('OR-2026-0001')
-            ->assertSee('DEV-2026-0001');
+            ->assertSee('DEV-2026-0001')
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Public/RepairOrderTracking')
+                ->where('quotes.0.subtotal_ht', 25000)
+                ->where('quotes.0.total_ttc', 25000)
+                ->where('quotes.0.items.0.total_price', 25000)
+            );
 
         // 3. Validation du devis en 1 clic par le client
         $this->post("/suivi/{$order->tracking_token}/devis/{$quote->id}/repondre", [
