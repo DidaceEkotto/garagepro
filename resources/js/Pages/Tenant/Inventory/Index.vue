@@ -4,7 +4,7 @@ import RepairOrderAutocomplete from '@/Components/RepairOrderAutocomplete.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 const props = defineProps({
     parts: Object,
@@ -106,6 +106,14 @@ const quickOrForm = useForm({
     part_id: props.parts?.data?.[0]?.id ?? '',
     quantity: 1,
     bill_to_order: true,
+});
+
+onMounted(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ord = params.get('order_number');
+    if (ord) {
+        quickOrForm.order_number = ord;
+    }
 });
 
 const selectedQuickPart = computed(() =>

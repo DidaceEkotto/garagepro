@@ -31,7 +31,7 @@ class StoreQuoteRequest extends FormRequest
             'items' => ['required', 'array', 'min:1'],
             'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance', 'petite_fourniture'])],
             'items.*.part_condition' => ['nullable', Rule::in(['neuve', 'occasion', 'adaptable'])],
-            'items.*.urgency' => ['required', Rule::in(['urgent', 'recommande', 'optionnel'])],
+            'items.*.urgency' => ['nullable', Rule::in(['urgent', 'recommande', 'optionnel'])],
             'items.*.availability_status' => ['nullable', Rule::in(['D', 'EC', 'T', 'N'])],
             'items.*.description' => ['required', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],

@@ -7,12 +7,14 @@ use App\Http\Requests\Tenant\StoreRepairOrderRequest;
 use App\Models\Agency;
 use App\Models\AuditLog;
 use App\Models\Customer;
+use App\Models\Part;
 use App\Models\RepairOrder;
 use App\Models\RepairTask;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleReception;
 use App\Services\NumberSequenceService;
+use App\Services\StockService;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -71,6 +73,90 @@ class RepairOrderController extends Controller
             'requireReceptionBeforeOr' => (bool) ($tenantSettings['require_reception_before_or'] ?? false),
             'mechanics' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
+    }
+
+    public function show(RepairOrder $repairOrder, TenantContext $tenantContext): Response
+    {
+        $this->authorize('view', $repairOrder);
+
+        $repairOrder->ensureTrackingToken();
+        $repairOrder->load([
+            'customer',
+            'vehicle',
+            'agency:id,name,code',
+            'mechanic:id,name',
+            'tasks',
+            'invoices:id,repair_order_id,invoice_number,type,status,total_ttc,paid_amount,issued_at',
+            'reception:id,customer_id,vehicle_id,visit_reason,mileage_in,created_at',
+            'stockMovements' => fn ($q) => $q->where('type', 'sortie_or')->with('part:id,sku,name,category,selling_price'),
+        ]);
+
+        $tenant = $tenantContext->getTenant();
+
+        return Inertia::render('Tenant/RepairOrders/Show', [
+            'repairOrder' => $repairOrder,
+            'vatRate' => (float) ($tenant?->vat_rate ?? 0),
+            'parts' => Part::where('quantity_on_hand', '>', 0)
+                ->orderBy('name')
+                ->get(['id', 'sku', 'name', 'category', 'selling_price', 'quantity_on_hand']),
+            'mechanics' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    public function addPart(
+        Request $request,
+        RepairOrder $repairOrder,
+        TenantContext $tenantContext,
+        StockService $stockService
+    ): RedirectResponse {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours avant d\'ajouter des pièces.');
+        }
+
+        $tenantId = $tenantContext->id();
+        $validated = $request->validate([
+            'part_id' => ['nullable', 'integer', Rule::exists('parts', 'id')->where('tenant_id', $tenantId)],
+            'sku' => ['nullable', 'string', 'max:60'],
+            'quantity' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $part = null;
+        if (! empty($validated['part_id'])) {
+            $part = Part::find($validated['part_id']);
+        } elseif (! empty($validated['sku'])) {
+            $sku = strtoupper(trim((string) $validated['sku']));
+            $part = Part::where('tenant_id', $tenantId)
+                ->whereRaw('UPPER(sku) = ?', [$sku])
+                ->first();
+        }
+
+        if (! $part) {
+            return back()->withErrors([
+                'sku' => 'Aucune pièce trouvée avec cette référence (SKU) dans votre stock.',
+            ]);
+        }
+
+        if ($part->quantity_on_hand < (int) $validated['quantity']) {
+            return back()->withErrors([
+                'quantity' => "Stock insuffisant pour « {$part->name} » (disponible : {$part->quantity_on_hand}).",
+            ]);
+        }
+
+        $stockService->issueToRepairOrder(
+            $part,
+            (int) $validated['quantity'],
+            $repairOrder,
+            $request->user('web'),
+            false,
+            null,
+            true
+        );
+
+        $this->recalculateOrderTotals($repairOrder->fresh(), null, null, $tenantContext);
+
+        return back()->with('success', "Pièce « {$part->name} » (×{$validated['quantity']}) ajoutée à l'OR {$repairOrder->order_number}.");
     }
 
     public function store(

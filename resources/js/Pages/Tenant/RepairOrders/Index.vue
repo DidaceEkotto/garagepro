@@ -503,15 +503,12 @@ function submitTask() {
                                         >
                                             <i class="bi bi-whatsapp"></i>
                                         </a>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="selectedOrderId === o.id ? 'btn-primary' : 'btn-outline-primary'"
-                                            @click="toggleOrderPanel(o.id)"
+                                        <Link
+                                            :href="`/ordres-reparation/${o.id}`"
+                                            class="btn btn-outline-primary btn-sm"
                                         >
-                                            <i class="bi me-1" :class="selectedOrderId === o.id ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-                                            {{ selectedOrderId === o.id ? 'Fermer Pièces & M.O.' : 'Pièces & Main-d\'œuvre' }}
-                                        </button>
+                                            <i class="bi bi-tools me-1"></i>Pièces &amp; Main-d'œuvre
+                                        </Link>
                                     </div>
                                 </td>
                             </tr>

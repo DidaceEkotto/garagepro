@@ -458,6 +458,8 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         // Ordres de réparation, diagnostic & planification
         Route::get('/ordres-reparation', [RepairOrderController::class, 'index'])->name('tenant.repair_orders.index');
         Route::post('/ordres-reparation', [RepairOrderController::class, 'store'])->name('tenant.repair_orders.store');
+        Route::get('/ordres-reparation/{repairOrder}', [RepairOrderController::class, 'show'])->name('tenant.repair_orders.show');
+        Route::post('/ordres-reparation/{repairOrder}/pieces', [RepairOrderController::class, 'addPart'])->name('tenant.repair_orders.parts.store');
         Route::post('/ordres-reparation/{repairOrder}/diagnostic', [RepairOrderController::class, 'saveDiagnostic'])->name('tenant.repair_orders.diagnostic');
         Route::post('/ordres-reparation/{repairOrder}/taches', [RepairOrderController::class, 'addTask'])->name('tenant.repair_orders.tasks.store');
         Route::post('/ordres-reparation/{repairOrder}/main-doeuvre', [RepairOrderController::class, 'addLaborLine'])->name('tenant.repair_orders.labor.store');

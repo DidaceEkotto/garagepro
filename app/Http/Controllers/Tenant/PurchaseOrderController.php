@@ -96,9 +96,11 @@ class PurchaseOrderController extends Controller
         $po->load(['supplier', 'agency', 'items']);
         if (! empty($po->supplier?->email)) {
             Mail::to($po->supplier->email)->queue(new PurchaseOrderMail($po, isReminder: false));
+
+            return back()->with('success', "Bon de commande {$po->po_number} créé et envoyé par e-mail.");
         }
 
-        return back()->with('success', 'Bon de commande fournisseur créé et envoyé par e-mail.');
+        return back()->with('success', "Bon de commande {$po->po_number} généré avec succès.");
     }
 
     public function remind(PurchaseOrder $purchaseOrder): RedirectResponse

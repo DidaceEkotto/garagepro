@@ -34,20 +34,11 @@ const filteredVehicles = computed(() => {
     return (props.vehicles ?? []).filter((v) => Number(v.customer_id) === Number(form.customer_id));
 });
 
-function syncVehicleSelect2() {
-    nextTick(() => {
-        if (window.$ && window.$.fn?.select2) {
-            window.$('#quoteVehicleSelect').trigger('change.select2');
-        }
-    });
-}
-
 watch(
     () => form.customer_id,
     (customerId) => {
         if (!customerId) {
             form.vehicle_id = '';
-            syncVehicleSelect2();
             return;
         }
         const list = (props.vehicles ?? []).filter((v) => Number(v.customer_id) === Number(customerId));
@@ -56,7 +47,6 @@ watch(
         } else if (!list.some((v) => Number(v.id) === Number(form.vehicle_id))) {
             form.vehicle_id = '';
         }
-        syncVehicleSelect2();
     }
 );
 
@@ -341,15 +331,15 @@ function quoteStatusMeta(status) {
 
         <StaticModal id="modalAddQuote" title="Créer un devis client" size="modal-lg">
             <form @submit.prevent="submitQuote">
-                <div class="row g-2 mb-3">
+                <div class="row g-3 mb-3">
                     <div class="col-md-4">
-                        <label class="form-label small">Agence</label>
-                        <select v-model="form.agency_id" class="form-select" required>
+                        <label class="form-label small fw-semibold text-secondary">Agence</label>
+                        <select v-model="form.agency_id" class="form-select shadow-sm border-secondary-subtle rounded-3" required>
                             <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
                         </select>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small">Client</label>
+                        <label class="form-label small fw-semibold text-secondary">Client</label>
                         <SearchableSelectAutocomplete
                             v-model="form.customer_id"
                             :options="customers"
@@ -361,9 +351,9 @@ function quoteStatusMeta(status) {
                         />
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small">Véhicule</label>
-                        <select id="quoteVehicleSelect" v-model="form.vehicle_id" class="form-select" required>
-                            <option value="">-- Véhicule --</option>
+                        <label class="form-label small fw-semibold text-secondary">Véhicule</label>
+                        <select v-model="form.vehicle_id" class="form-select shadow-sm border-secondary-subtle rounded-3 no-select2" required>
+                            <option value="">-- Choisir un véhicule --</option>
                             <option v-for="v in filteredVehicles" :key="v.id" :value="v.id">{{ v.license_plate }} ({{ v.brand }})</option>
                         </select>
                     </div>
@@ -382,10 +372,10 @@ function quoteStatusMeta(status) {
                     <button type="button" class="btn btn-outline-primary btn-sm" @click="addItem">+ Ajouter une ligne</button>
                 </div>
 
-                <div v-for="(item, idx) in form.items" :key="idx" class="border rounded p-2 mb-2 bg-light">
+                <div v-for="(item, idx) in form.items" :key="idx" class="border rounded-3 p-3 mb-2 bg-light shadow-sm">
                     <div class="row g-2 mb-2">
-                        <div class="col-md-3">
-                            <select v-model="item.type" class="form-select form-select-sm">
+                        <div class="col-md-4">
+                            <select v-model="item.type" class="form-select form-select-sm border-secondary-subtle rounded-3 no-select2">
                                 <option value="piece">Pièce</option>
                                 <option value="consommable">Consommable</option>
                                 <option value="sous_traitance">TST (Sous-traitance)</option>
@@ -393,15 +383,8 @@ function quoteStatusMeta(status) {
                                 <option value="petite_fourniture">PF (Petite Fourniture)</option>
                             </select>
                         </div>
-                        <div class="col-md-2">
-                            <select v-model="item.urgency" class="form-select form-select-sm">
-                                <option value="urgent">Urgent</option>
-                                <option value="recommande">Recommandé</option>
-                                <option value="optionnel">Optionnel</option>
-                            </select>
-                        </div>
-                        <div class="col-md-2">
-                            <select v-model="item.availability_status" class="form-select form-select-sm" title="Disponibilité pièce/prestation">
+                        <div class="col-md-3">
+                            <select v-model="item.availability_status" class="form-select form-select-sm border-secondary-subtle rounded-3 no-select2" title="Disponibilité pièce/prestation">
                                 <option value="D">D (Dispo)</option>
                                 <option value="EC">EC (Commande)</option>
                                 <option value="T">T (Travaux)</option>
@@ -533,10 +516,10 @@ function quoteStatusMeta(status) {
                     <button type="button" class="btn btn-outline-primary btn-sm" @click="addReviseItem">+ Ajouter une ligne</button>
                 </div>
 
-                <div v-for="(item, idx) in reviseForm.items" :key="idx" class="border rounded p-2 mb-2 bg-light">
+                <div v-for="(item, idx) in reviseForm.items" :key="idx" class="border rounded-3 p-3 mb-2 bg-light shadow-sm">
                     <div class="row g-2 mb-2">
-                        <div class="col-md-3">
-                            <select v-model="item.type" class="form-select form-select-sm no-select2">
+                        <div class="col-md-4">
+                            <select v-model="item.type" class="form-select form-select-sm border-secondary-subtle rounded-3 no-select2">
                                 <option value="piece">Pièce</option>
                                 <option value="consommable">Consommable</option>
                                 <option value="sous_traitance">TST (Sous-traitance)</option>
@@ -544,15 +527,8 @@ function quoteStatusMeta(status) {
                                 <option value="petite_fourniture">PF (Petite Fourniture)</option>
                             </select>
                         </div>
-                        <div class="col-md-2">
-                            <select v-model="item.urgency" class="form-select form-select-sm no-select2">
-                                <option value="urgent">Urgent</option>
-                                <option value="recommande">Recommandé</option>
-                                <option value="optionnel">Optionnel</option>
-                            </select>
-                        </div>
-                        <div class="col-md-2">
-                            <select v-model="item.availability_status" class="form-select form-select-sm no-select2">
+                        <div class="col-md-3">
+                            <select v-model="item.availability_status" class="form-select form-select-sm border-secondary-subtle rounded-3 no-select2">
                                 <option value="D">D (Dispo)</option>
                                 <option value="EC">EC (Commande)</option>
                                 <option value="T">T (Travaux)</option>

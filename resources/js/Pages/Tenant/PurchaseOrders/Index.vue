@@ -15,7 +15,7 @@ const props = defineProps({
 
 const form = useForm({
     agency_id: props.agencies?.[0]?.id ?? '',
-    supplier_id: props.suppliers?.[0]?.id ?? '',
+    supplier_id: '',
     supplier_name: '',
     supplier_contact: '',
     expected_at: '',
@@ -118,29 +118,35 @@ function receiveAll(po) {
 
         <StaticModal id="modalAddPo" title="Nouveau bon de commande fournisseur" size="modal-lg">
             <form @submit.prevent="submitPo">
+                <div class="alert alert-light border small py-2 mb-3">
+                    <i class="bi bi-hash text-primary me-1"></i>
+                    Le <strong>numéro de bon de commande</strong> (ex. <code>BC-AG01-...</code>) est généré automatiquement à l'enregistrement.
+                </div>
                 <div class="row g-2 mb-3">
-                    <div class="col-md-6">
-                        <label class="form-label small">Agence</label>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Agence <span class="text-danger">*</span></label>
                         <select v-model="form.agency_id" class="form-select" required>
                             <option v-for="ag in agencies" :key="ag.id" :value="ag.id">{{ ag.name }}</option>
                         </select>
                     </div>
-                    <div class="col-md-6">
-                        <label class="form-label small">Fournisseur enregistré (ou saisie libre ci-dessous)</label>
-                        <select v-model="form.supplier_id" class="form-select">
-                            <option value="">-- Saisie libre fournisseur --</option>
-                            <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option>
-                        </select>
-                    </div>
-                </div>
-                <div v-if="!form.supplier_id" class="row g-2 mb-3 p-2 rounded border bg-light">
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="form-label small fw-semibold">Nom du fournisseur <span class="text-danger">*</span></label>
-                        <input v-model="form.supplier_name" type="text" class="form-control form-control-sm" placeholder="Ex: Auto Pièces Akwa" required />
+                        <input
+                            v-model="form.supplier_name"
+                            type="text"
+                            list="poSuppliersDatalist"
+                            class="form-control"
+                            placeholder="Ex: Auto Pièces Akwa"
+                            required
+                            @input="form.supplier_id = (suppliers.find((s) => s.name === form.supplier_name)?.id ?? '')"
+                        />
+                        <datalist id="poSuppliersDatalist">
+                            <option v-for="s in suppliers" :key="`dl-${s.id}`" :value="s.name" />
+                        </datalist>
                     </div>
-                    <div class="col-md-6">
-                        <label class="form-label small">Téléphone / Contact</label>
-                        <input v-model="form.supplier_contact" type="text" class="form-control form-control-sm" placeholder="+237 6XX XXX XXX" />
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Téléphone</label>
+                        <input v-model="form.supplier_contact" type="text" class="form-control" placeholder="+237 6XX XXX XXX" />
                     </div>
                 </div>
 

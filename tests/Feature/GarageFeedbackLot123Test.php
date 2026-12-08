@@ -500,4 +500,83 @@ class GarageFeedbackLot123Test extends TestCase
         $ro = RepairOrder::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
         $this->assertSame($vehicle->id, $ro->vehicle_id);
     }
+
+    public function test_or_dedicated_show_page_add_part_by_sku_and_quote_without_urgency(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Show Page Client',
+            'phone' => '699111333',
+        ]);
+        $vehicle = Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'license_plate' => 'LT-777-SP',
+            'brand' => 'Peugeot',
+            'model' => '3008',
+        ]);
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'order_number' => 'OR-YDE-2026-0888',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+        ]);
+        $part = Part::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'sku' => 'ALT-SKU-88',
+            'name' => 'Alternateur Bosch',
+            'category' => 'piece',
+            'condition' => 'neuve',
+            'quantity_on_hand' => 4,
+            'min_threshold' => 1,
+            'purchase_price' => 45000,
+            'selling_price' => 65000,
+        ]);
+
+        // Dedicated OR Show page renders OK
+        $this->actingAs($owner, 'web')
+            ->get("/ordres-reparation/{$ro->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Tenant/RepairOrders/Show'));
+
+        // Add part by SKU reference directly on the OR
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/pieces", [
+                'sku' => 'alt-sku-88',
+                'quantity' => 1,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(3, $part->fresh()->quantity_on_hand);
+        $this->assertSame(65000, (int) $ro->fresh()->subtotal_ht);
+
+        // Create quote without urgency field
+        $this->actingAs($owner, 'web')
+            ->post('/devis', [
+                'agency_id' => $agency->id,
+                'customer_id' => $customer->id,
+                'vehicle_id' => $vehicle->id,
+                'items' => [
+                    [
+                        'type' => 'piece',
+                        'availability_status' => 'D',
+                        'description' => 'Alternateur Bosch',
+                        'quantity' => 1,
+                        'unit_price' => 65000,
+                    ],
+                ],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $quote = Quote::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertSame('urgent', $quote->items()->first()->urgency);
+    }
 }
