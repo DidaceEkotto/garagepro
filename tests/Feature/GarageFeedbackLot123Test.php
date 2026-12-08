@@ -579,4 +579,118 @@ class GarageFeedbackLot123Test extends TestCase
         $quote = Quote::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
         $this->assertSame('urgent', $quote->items()->first()->urgency);
     }
+
+    public function test_or_comptoir_type_accounting_cash_payment_cheque_aged_balance_and_credit_note_reopens_or(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Kamdem Joseph',
+            'billing_code' => '411-KAM01',
+            'phone' => '699445566',
+        ]);
+
+        // 1. Open daily cash register with added funds + origin
+        $this->actingAs($owner, 'web')
+            ->post('/caisse/ouvrir', [
+                'agency_id' => $agency->id,
+                'opening_float' => 50000,
+                'added_funds' => 20000,
+                'added_funds_origin' => 'Retrait banque direction',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('cash_register_closures', [
+            'agency_id' => $agency->id,
+            'opening_float' => 70000,
+            'added_funds' => 20000,
+            'added_funds_origin' => 'Retrait banque direction',
+        ]);
+
+        // 2. Create OR Comptoir (Vente externe sans véhicule)
+        $this->actingAs($owner, 'web')
+            ->post('/ordres-reparation', [
+                'agency_id' => $agency->id,
+                'order_type' => RepairOrder::TYPE_COMPTOIR,
+                'customer_id' => $customer->id,
+                'customer_complaint' => 'Vente externe démarreur',
+            ])
+            ->assertRedirect();
+
+        $ro = RepairOrder::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertSame(RepairOrder::TYPE_COMPTOIR, $ro->order_type);
+        $this->assertNull($ro->vehicle_id);
+
+        // 3. Invoice the OR Comptoir (1,000,000 HT)
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/facturer", [
+                'type' => Invoice::TYPE_INVOICE,
+                'items' => [
+                    ['type' => 'piece', 'description' => 'Démarreur neuf', 'quantity' => 1, 'unit_price' => 100000],
+                ],
+            ])
+            ->assertRedirect();
+
+        $invoice = Invoice::where('repair_order_id', $ro->id)->firstOrFail();
+
+        // 4. Cheque payment without check_number / check_bank fails validation
+        $this->actingAs($owner, 'web')
+            ->post('/comptabilite/encaissement-or', [
+                'repair_order_id' => $ro->id,
+                'payment_date' => now()->toDateString(),
+                'label' => 'Avance travaux',
+                'payment_nature' => 'avance',
+                'amount' => 40000,
+                'payment_method' => 'cheque',
+            ])
+            ->assertSessionHasErrors(['check_number', 'check_bank']);
+
+        // 5. Valid cheque payment credits client & updates invoice
+        $this->actingAs($owner, 'web')
+            ->post('/comptabilite/encaissement-or', [
+                'repair_order_id' => $ro->id,
+                'payment_date' => now()->toDateString(),
+                'label' => 'Avance travaux',
+                'payment_nature' => 'avance',
+                'amount' => 40000,
+                'payment_method' => 'cheque',
+                'check_number' => 'CHQ-778899',
+                'check_bank' => 'Afriland First Bank',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(40000, (int) $invoice->fresh()->paid_amount);
+        $this->assertSame(Invoice::STATUS_PARTIAL, $invoice->fresh()->status);
+
+        // Accounting page renders OK with agedCustomerBalance & liveCashSessions
+        $this->actingAs($owner, 'web')
+            ->get('/comptabilite')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Tenant/Accounting/Index')
+                ->has('agedCustomerBalance', 1)
+                ->where('agedCustomerBalance.0.billing_code', '411-KAM01')
+            );
+
+        // 6. Credit note by OR cancels invoice and reopens OR to en_cours
+        $this->actingAs($owner, 'web')
+            ->post('/comptabilite/avoir-or', [
+                'repair_order_id' => $ro->id,
+                'credit_note_reason' => 'Erreur de référence pièce à corriger',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
+        $this->assertSame(RepairOrder::STATUS_IN_PROGRESS, $ro->fresh()->status);
+        $this->assertDatabaseHas('invoices', [
+            'parent_invoice_id' => $invoice->id,
+            'type' => Invoice::TYPE_CREDIT_NOTE,
+            'credit_note_reason' => 'Erreur de référence pièce à corriger',
+        ]);
+    }
 }

@@ -183,9 +183,15 @@ function openPreviewModal() {
                     <i class="bi bi-arrow-left me-1"></i>Retour aux OR
                 </Link>
                 <div>
-                    <h1 class="h4 fw-bold mb-0">{{ repairOrder.order_number }}</h1>
+                    <h1 class="h4 fw-bold mb-0">
+                        {{ repairOrder.order_number }}
+                        <span class="badge ms-1 align-middle" :class="repairOrder.order_type === 'comptoir' ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-light text-secondary border'" style="font-size: 0.72rem;">
+                            {{ repairOrder.order_type === 'comptoir' ? 'Comptoir (Vente externe)' : 'Atelier' }}
+                        </span>
+                    </h1>
                     <p class="text-muted small mb-0">
                         {{ repairOrder.customer?.name }}
+                        <span v-if="repairOrder.customer?.billing_code" class="badge bg-primary-subtle text-primary ms-1">{{ repairOrder.customer.billing_code }}</span>
                         <span v-if="repairOrder.vehicle"> · {{ repairOrder.vehicle.license_plate }} {{ repairOrder.vehicle.brand }}</span>
                     </p>
                 </div>

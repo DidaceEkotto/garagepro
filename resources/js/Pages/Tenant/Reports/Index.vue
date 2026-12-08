@@ -182,6 +182,32 @@ function submitExpense() {
             <span class="badge bg-success">Excédentaire</span>
         </div>
 
+        <!-- Ventilation CA Atelier vs CA Ventes externes (Comptoir) -->
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <div class="card border-0 shadow-sm border-start border-4 border-primary h-100">
+                    <div class="card-body py-3 d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="small text-muted">Chiffre d'affaires Atelier (OR Véhicules)</div>
+                            <div class="h5 fw-bold text-primary mb-0">{{ fmt(stats?.caAtelier) }}</div>
+                        </div>
+                        <i class="bi bi-wrench-adjustable fs-3 text-primary opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card border-0 shadow-sm border-start border-4 border-info h-100">
+                    <div class="card-body py-3 d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="small text-muted">Chiffre d'affaires Ventes Externes (OR Comptoir)</div>
+                            <div class="h5 fw-bold text-info-emphasis mb-0">{{ fmt(stats?.caComptoir) }}</div>
+                        </div>
+                        <i class="bi bi-bag-check fs-3 text-info opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- KPIs -->
         <div class="row g-3 mb-4">
             <div class="col-md-3">
@@ -541,13 +567,16 @@ function submitExpense() {
             </form>
         </StaticModal>
 
-        <!-- Section Caisse Journalière Z (Ouverture / Fermeture & Détection d'écart) -->
+        <!-- État de la Caisse Journalière (Consultation uniquement — Ouverture/Clôture dans Comptabilité) -->
         <div class="card border-0 shadow-sm mt-4 mb-4">
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div>
-                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-safe2-fill text-primary me-2"></i>Caisse Journalière &amp; Clôture Z par Agence</h2>
-                    <p class="text-muted small mb-0">Espèces, Mobile Money, Carte, Virement, sorties espèces et détection automatique d'écart de caisse</p>
+                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-safe2-fill text-primary me-2"></i>État de la Caisse Journalière par Agence</h2>
+                    <p class="text-muted small mb-0">Édition et suivi en lecture seule des recettes par agence (ouverture et clôture de caisse gérées dans Comptabilité)</p>
                 </div>
+                <a href="/comptabilite" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-journal-bookmark me-1"></i>Gérer la caisse dans Comptabilité
+                </a>
             </div>
             <div class="card-body">
                 <div class="row g-3">
@@ -574,14 +603,7 @@ function submitExpense() {
                                         Écart : {{ sess.cash_discrepancy > 0 ? '+' : '' }}{{ fmt(sess.cash_discrepancy) }}
                                     </span>
                                 </div>
-                                <div class="d-flex gap-2">
-                                    <button v-if="sess.status === 'not_opened'" type="button" class="btn btn-outline-primary btn-sm" @click="startOpenCash(sess)">
-                                        <i class="bi bi-unlock me-1"></i>Ouvrir la caisse
-                                    </button>
-                                    <button v-if="sess.status !== 'closed'" type="button" class="btn btn-primary btn-sm" @click="startCloseCash(sess)">
-                                        <i class="bi bi-lock-fill me-1"></i>Clôturer (Z)
-                                    </button>
-                                </div>
+                                <span class="small text-muted">Total recettes : <strong>{{ fmt(sess.total_amount) }}</strong></span>
                             </div>
                         </div>
                     </div>

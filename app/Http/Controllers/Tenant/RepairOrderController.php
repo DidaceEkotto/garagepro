@@ -235,14 +235,16 @@ class RepairOrderController extends Controller
                 }
             }
 
+            $orderType = $data['order_type'] ?? RepairOrder::TYPE_ATELIER;
             $order = RepairOrder::create([
                 'agency_id' => $data['agency_id'],
                 'customer_id' => $data['customer_id'],
-                'vehicle_id' => $vehicle?->id ?? ($data['vehicle_id'] ?? null),
-                'reception_id' => $data['reception_id'] ?? null,
+                'vehicle_id' => $orderType === RepairOrder::TYPE_COMPTOIR ? null : ($vehicle?->id ?? ($data['vehicle_id'] ?? null)),
+                'reception_id' => $orderType === RepairOrder::TYPE_COMPTOIR ? null : ($data['reception_id'] ?? null),
                 'assigned_mechanic_id' => $data['assigned_mechanic_id'] ?? null,
                 'tenant_id' => $tenantId,
                 'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agencyCode),
+                'order_type' => $orderType,
                 'status' => $status,
                 'priority' => $data['priority'] ?? 'normale',
                 'customer_complaint' => $data['customer_complaint'] ?? null,

@@ -218,12 +218,12 @@ function submitClosure() {
 </script>
 
 <template>
-    <Head title="Facturation & Caisse" />
+    <Head title="Facturation" />
     <TenantLayout>
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
             <div>
-                <h1 class="h4 fw-bold mb-0">Facturation, Encaissements &amp; Caisse</h1>
-                <p class="text-muted small mb-0">Factures séquentielles, paiements Mobile Money/Espèces/SaSPay, avoirs et clôture</p>
+                <h1 class="h4 fw-bold mb-0">Facturation</h1>
+                <p class="text-muted small mb-0">Factures séquentielles, proformas et PDF (encaissements, caisse et avoirs gérés dans Comptabilité)</p>
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <button
@@ -237,9 +237,6 @@ function submitClosure() {
                 <a href="/export-excel/factures" class="btn btn-outline-success btn-sm">
                     <i class="bi bi-file-earmark-excel me-1"></i>Exporter Excel
                 </a>
-                <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalClosure">
-                    <i class="bi bi-safe me-1"></i>Clôture caisse
-                </button>
                 <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalAddInvoice">
                     <i class="bi bi-receipt me-1"></i>Facturer un OR
                 </button>
@@ -291,7 +288,6 @@ function submitClosure() {
                                     <div class="text-success">Payé : {{ new Intl.NumberFormat('fr-FR').format(inv.paid_amount) }} FCFA</div>
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    <button v-if="inv.type === 'facture' && inv.status !== 'payee'" type="button" class="btn btn-outline-success btn-sm me-1" @click="openPay(inv)">Encaisser</button>
                                     <button v-if="inv.type === 'facture' && inv.status !== 'payee'" type="button" class="btn btn-outline-secondary btn-sm me-1" @click="openInstallmentPlan(inv)">Échéancier</button>
                                     <a
                                         v-if="inv.type === 'facture' && inv.status !== 'payee' && invoiceWhatsappUrl(inv)"

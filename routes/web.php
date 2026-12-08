@@ -620,6 +620,8 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
     Route::middleware('tenant.permission:accounting.view|accounting.manage')->group(function () {
         Route::get('/comptabilite', [AccountingController::class, 'index'])->name('tenant.accounting.index');
         Route::post('/comptabilite/ecritures', [AccountingController::class, 'storeEntry'])->name('tenant.accounting.store_entry');
+        Route::post('/comptabilite/encaissement-or', [AccountingController::class, 'storeOrPayment'])->name('tenant.accounting.store_or_payment');
+        Route::post('/comptabilite/avoir-or', [AccountingController::class, 'createCreditNoteByOr'])->name('tenant.accounting.credit_note_by_or');
         Route::post('/comptabilite/ecritures/{journalEntry}/contre-passer', [AccountingController::class, 'reverse'])->name('tenant.accounting.reverse');
         Route::post('/comptabilite/exercices/{fiscalYear}/cloturer', [AccountingController::class, 'closeFiscalYear'])->name('tenant.accounting.close_fy');
         Route::get('/comptabilite/balance-pdf', [AccountingController::class, 'balancePdf'])

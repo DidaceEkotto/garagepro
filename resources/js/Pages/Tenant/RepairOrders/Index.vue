@@ -92,6 +92,7 @@ function whatsappShareUrl(order) {
 
 const createForm = useForm({
     agency_id: props.agencies?.[0]?.id ?? '',
+    order_type: 'atelier',
     reception_id: '',
     customer_id: '',
     vehicle_id: '',
@@ -420,10 +421,21 @@ function submitTask() {
                         </thead>
                         <tbody>
                             <tr v-for="o in repairOrders.data" :key="o.id">
-                                <td class="fw-bold">{{ o.order_number }}</td>
+                                <td class="fw-bold">
+                                    <div>{{ o.order_number }}</div>
+                                    <span class="badge mt-1" :class="o.order_type === 'comptoir' ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-light text-secondary border'">
+                                        {{ o.order_type === 'comptoir' ? 'Comptoir (Vente externe)' : 'Atelier' }}
+                                    </span>
+                                </td>
                                 <td>
-                                    <div class="fw-semibold">{{ o.customer?.name }}</div>
-                                    <div v-if="o.vehicle" class="small text-muted">
+                                    <div class="fw-semibold">
+                                        {{ o.customer?.name }}
+                                        <span v-if="o.customer?.billing_code" class="badge bg-primary-subtle text-primary ms-1">{{ o.customer.billing_code }}</span>
+                                    </div>
+                                    <div v-if="o.order_type === 'comptoir'" class="small text-muted">
+                                        Vente de pièces comptoir (sans véhicule)
+                                    </div>
+                                    <div v-else-if="o.vehicle" class="small text-muted">
                                         {{ o.vehicle?.license_plate }}
                                         <span v-if="o.vehicle?.brand || o.vehicle?.model">· {{ [o.vehicle?.brand, o.vehicle?.model].filter(Boolean).join(' ') }}</span>
                                     </div>
@@ -733,7 +745,28 @@ function submitTask() {
                     <span><i class="bi bi-clipboard-check me-1"></i>La réception préalable du véhicule est exigée avant d'ouvrir un OR.</span>
                     <Link href="/receptions" class="btn btn-outline-primary btn-sm">Aller aux Réceptions</Link>
                 </div>
-                <div v-if="receptions.length" class="mb-3">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Type d'Ordre de Réparation</label>
+                    <div class="btn-group btn-group-sm w-100" role="group">
+                        <button
+                            type="button"
+                            class="btn"
+                            :class="createForm.order_type === 'atelier' ? 'btn-primary' : 'btn-outline-primary'"
+                            @click="createForm.order_type = 'atelier'"
+                        >
+                            <i class="bi bi-wrench-adjustable me-1"></i>OR Atelier (Véhicule)
+                        </button>
+                        <button
+                            type="button"
+                            class="btn"
+                            :class="createForm.order_type === 'comptoir' ? 'btn-info text-white' : 'btn-outline-info'"
+                            @click="createForm.order_type = 'comptoir'; createForm.vehicle_id = ''; createForm.reception_id = '';"
+                        >
+                            <i class="bi bi-bag-check me-1"></i>OR Comptoir (Vente externe de pièces)
+                        </button>
+                    </div>
+                </div>
+                <div v-if="receptions.length && createForm.order_type === 'atelier'" class="mb-3">
                     <label class="form-label small">
                         Fiche de réception <span v-if="requireReceptionBeforeOr" class="text-danger">*</span><span v-else class="text-muted">(optionnel)</span>
                     </label>
@@ -768,7 +801,7 @@ function submitTask() {
                             required
                         />
                     </div>
-                    <div class="col-md-4">
+                    <div v-if="createForm.order_type === 'atelier'" class="col-md-4">
                         <label class="form-label small">Véhicule (facultatif)</label>
                         <select id="repairOrderVehicleSelect" v-model="createForm.vehicle_id" class="form-select">
                             <option value="">-- Aucun / À définir plus tard --</option>
@@ -787,7 +820,7 @@ function submitTask() {
                 </div>
 
                 <!-- Informations véhicule à l'ouverture de l'OR -->
-                <div class="border rounded p-3 mb-3 bg-light">
+                <div v-if="createForm.order_type === 'atelier'" class="border rounded p-3 mb-3 bg-light">
                     <div class="fw-semibold small mb-2 text-primary">
                         <i class="bi bi-car-front-fill me-1"></i>Informations véhicule &amp; date d'ouverture de l'OR
                     </div>

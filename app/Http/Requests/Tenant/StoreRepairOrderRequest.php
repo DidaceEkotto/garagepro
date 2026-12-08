@@ -20,6 +20,7 @@ class StoreRepairOrderRequest extends FormRequest
 
         return [
             'agency_id' => ['required', 'integer', Rule::exists('agencies', 'id')->where('tenant_id', $tenantId)],
+            'order_type' => ['nullable', Rule::in([RepairOrder::TYPE_ATELIER, RepairOrder::TYPE_COMPTOIR])],
             'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
             'vehicle_id' => ['nullable', 'integer', Rule::exists('vehicles', 'id')->where('tenant_id', $tenantId)],
             'reception_id' => ['nullable', 'integer', Rule::exists('vehicle_receptions', 'id')->where('tenant_id', $tenantId)],

@@ -239,10 +239,25 @@ class ReportController extends Controller
             })
             ->values();
 
+        $caAtelier = (int) Invoice::where('type', Invoice::TYPE_INVOICE)
+            ->where('status', '!=', Invoice::STATUS_CANCELLED)
+            ->where(function ($q) {
+                $q->whereNull('repair_order_id')
+                    ->orWhereHas('repairOrder', fn ($ro) => $ro->where('order_type', '!=', RepairOrder::TYPE_COMPTOIR));
+            })
+            ->sum('total_ttc');
+
+        $caComptoir = (int) Invoice::where('type', Invoice::TYPE_INVOICE)
+            ->where('status', '!=', Invoice::STATUS_CANCELLED)
+            ->whereHas('repairOrder', fn ($ro) => $ro->where('order_type', RepairOrder::TYPE_COMPTOIR))
+            ->sum('total_ttc');
+
         return Inertia::render('Tenant/Reports/Index', [
             'stats' => [
                 'todayRevenue' => $todayRevenue,
                 'monthRevenue' => $monthRevenue,
+                'caAtelier' => $caAtelier,
+                'caComptoir' => $caComptoir,
                 'unpaidTotal' => $unpaidTotal,
                 'vehiclesReceivedMonth' => $vehiclesReceivedMonth,
                 'lastCompleted' => $lastCompleted,

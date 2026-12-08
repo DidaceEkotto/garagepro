@@ -282,6 +282,8 @@ class PaymentController extends Controller
             'agency_id' => ['required', 'integer', Rule::exists('agencies', 'id')->where('tenant_id', $tenantContext->id())],
             'closure_date' => ['nullable', 'date'],
             'opening_float' => ['required', 'integer', 'min:0'],
+            'added_funds' => ['nullable', 'integer', 'min:0'],
+            'added_funds_origin' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -295,12 +297,17 @@ class PaymentController extends Controller
             return back()->with('error', 'La caisse de cette agence est déjà clôturée (Z) pour cette date.');
         }
 
+        $addedFunds = (int) ($validated['added_funds'] ?? 0);
+        $totalOpeningFloat = (int) $validated['opening_float'] + $addedFunds;
+
         $payload = [
             'status' => CashRegisterClosure::STATUS_OPEN,
             'opened_by' => $request->user('web')->id,
             'closed_by' => $request->user('web')->id,
             'opened_at' => now(),
-            'opening_float' => (int) $validated['opening_float'],
+            'opening_float' => $totalOpeningFloat,
+            'added_funds' => $addedFunds,
+            'added_funds_origin' => trim((string) ($validated['added_funds_origin'] ?? '')) ?: null,
             'notes' => $validated['notes'] ?? $existing?->notes,
         ];
 

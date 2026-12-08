@@ -16,6 +16,9 @@ class RepairOrder extends Model
 {
     use BelongsToTenant, HasFactory;
 
+    public const TYPE_ATELIER = 'atelier';
+    public const TYPE_COMPTOIR = 'comptoir';
+
     public const STATUS_PENDING = 'en_attente';
     public const STATUS_DIAGNOSTIC = 'diagnostic';
     public const STATUS_QUOTE_SENT = 'devis_envoye';
@@ -38,6 +41,7 @@ class RepairOrder extends Model
         'mechanic_notified_at',
         'mechanic_acknowledged_at',
         'order_number',
+        'order_type',
         'tracking_token',
         'status',
         'closed_at',
