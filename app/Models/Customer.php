@@ -97,6 +97,11 @@ class Customer extends Model
         return $this->hasMany(RepairOrder::class);
     }
 
+    public function quotes(): HasMany
+    {
+        return $this->hasMany(Quote::class);
+    }
+
     public function invoices(): HasMany
     {
         return $this->hasMany(Invoice::class);

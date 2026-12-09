@@ -1,9 +1,11 @@
 <script setup>
 import DatePickerInput from '@/Components/DatePickerInput.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
+import { useConfirm } from '@/composables/useConfirm';
 import { useLightbox } from '@/composables/useLightbox';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 
+const { askConfirm } = useConfirm();
 const { openLightbox } = useLightbox();
 
 const props = defineProps({
@@ -30,6 +32,18 @@ const vehicleForm = useForm({
 function addVehicle() {
     vehicleForm.post('/vehicules', {
         onSuccess: () => vehicleForm.reset('license_plate', 'brand', 'model', 'year', 'vin', 'color', 'mileage', 'first_registration_date', 'next_service_date', 'next_service_mileage', 'notes'),
+    });
+}
+
+function deleteCustomer() {
+    askConfirm({
+        title: 'Supprimer le client',
+        message: `Voulez-vous vraiment supprimer le client « ${props.customer.name} » ? Cette action n'est autorisée que s'il n'est rattaché à aucun véhicule, OR, devis ou facture.`,
+        confirmLabel: 'Supprimer',
+        confirmClass: 'btn-danger',
+        onConfirm: () => {
+            router.delete(`/clients/${props.customer.id}`);
+        },
     });
 }
 </script>
@@ -62,9 +76,14 @@ function addVehicle() {
                     <div v-if="customer.description" class="small text-muted mt-1">{{ customer.description }}</div>
                 </div>
             </div>
-            <Link href="/clients" class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-arrow-left me-1"></i>Retour aux clients
-            </Link>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-danger btn-sm" @click="deleteCustomer">
+                    <i class="bi bi-trash me-1"></i>Supprimer
+                </button>
+                <Link href="/clients" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left me-1"></i>Retour aux clients
+                </Link>
+            </div>
         </div>
 
         <div class="row g-4">

@@ -206,6 +206,63 @@ class CustomerController extends Controller
         return back()->with('success', "Client « {$customer->name} » mis à jour avec succès.");
     }
 
+    public function destroy(Request $request, Customer $customer, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('delete', $customer);
+
+        $links = [];
+        $checks = [
+            'véhicule(s)' => $customer->vehicles()->count(),
+            'ordre(s) de réparation' => $customer->repairOrders()->count(),
+            'devis' => $customer->quotes()->count(),
+            'facture(s) / avoir(s)' => $customer->invoices()->count(),
+            'réception(s)' => $customer->receptions()->count(),
+            'rendez-vous' => $customer->appointments()->count(),
+        ];
+
+        foreach ($checks as $label => $count) {
+            if ($count > 0) {
+                $links[] = "{$count} {$label}";
+            }
+        }
+
+        if ($links !== []) {
+            if (count($links) === 1) {
+                $details = $links[0];
+            } else {
+                $last = array_pop($links);
+                $details = implode(', ', $links).' et '.$last;
+            }
+
+            return back()->with(
+                'error',
+                "Suppression impossible : le client « {$customer->name} » est encore rattaché à {$details}. Veuillez d'abord dissocier ou traiter ces éléments."
+            );
+        }
+
+        $customerName = $customer->name;
+        $customerId = $customer->id;
+        $customer->delete();
+
+        AuditLog::record(
+            action: 'customer.deleted',
+            subject: $customer,
+            actor: $request->user('web'),
+            tenantId: $tenantContext->id(),
+            metadata: ['customer_name' => $customerName],
+            request: $request
+        );
+
+        $referer = (string) $request->headers->get('referer', '');
+        if (str_contains($referer, "/clients/{$customerId}")) {
+            return redirect()
+                ->route('tenant.customers.index')
+                ->with('success', "Client « {$customerName} » supprimé avec succès.");
+        }
+
+        return back()->with('success', "Client « {$customerName} » supprimé avec succès.");
+    }
+
     public function show(Customer $customer): Response
     {
         $this->authorize('view', $customer);

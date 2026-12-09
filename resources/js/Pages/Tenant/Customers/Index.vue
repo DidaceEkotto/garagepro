@@ -3,11 +3,13 @@ import DatePickerInput from '@/Components/DatePickerInput.vue';
 import FileDropzone from '@/Components/FileDropzone.vue';
 import StaticModal from '@/Components/StaticModal.vue';
 import TenantLayout from '@/Layouts/TenantLayout.vue';
+import { useConfirm } from '@/composables/useConfirm';
 import { useLightbox } from '@/composables/useLightbox';
 import { useOfflineSync } from '@/composables/useOfflineSync';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 
+const { askConfirm } = useConfirm();
 const { openLightbox } = useLightbox();
 const { isOnline, enqueueOperation, pendingItemsForEntity } = useOfflineSync();
 const offlineCustomers = pendingItemsForEntity('customer');
@@ -270,6 +272,20 @@ async function updateCustomer() {
         },
     });
 }
+
+function deleteCustomer(c) {
+    askConfirm({
+        title: 'Supprimer le client',
+        message: `Voulez-vous vraiment supprimer le client « ${c.name} » ? Cette action n'est autorisée que s'il n'est rattaché à aucun véhicule, OR, devis ou facture.`,
+        confirmLabel: 'Supprimer',
+        confirmClass: 'btn-danger',
+        onConfirm: () => {
+            router.delete(`/clients/${c.id}`, {
+                preserveScroll: true,
+            });
+        },
+    });
+}
 </script>
 
 <template>
@@ -373,6 +389,14 @@ async function updateCustomer() {
                                     @click="openRemind(c)"
                                 >
                                     <i class="bi bi-envelope-paper me-1"></i>Relancer
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-outline-danger btn-sm"
+                                    title="Supprimer ce client"
+                                    @click="deleteCustomer(c)"
+                                >
+                                    <i class="bi bi-trash"></i>
                                 </button>
                             </td>
                         </tr>

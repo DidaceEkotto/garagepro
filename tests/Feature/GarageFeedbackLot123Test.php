@@ -718,4 +718,60 @@ class GarageFeedbackLot123Test extends TestCase
             'credit_note_reason' => 'Erreur de référence pièce à corriger',
         ]);
     }
+
+    public function test_customer_deletion_blocks_linked_customer_with_custom_message_and_deletes_unlinked_customer(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $linkedCustomer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Client Rattaché',
+            'phone' => '699112233',
+        ]);
+
+        $vehicle = Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $linkedCustomer->id,
+            'license_plate' => 'LT-999-CL',
+            'brand' => 'Toyota',
+            'model' => 'RAV4',
+        ]);
+
+        RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $linkedCustomer->id,
+            'vehicle_id' => $vehicle->id,
+            'order_number' => 'OR-DEL-2026-0001',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+        ]);
+
+        // 1. Linked customer cannot be deleted and returns a personalized error message
+        $response = $this->actingAs($owner, 'web')
+            ->delete("/clients/{$linkedCustomer->id}")
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $errorMessage = (string) session('error');
+        $this->assertStringContainsString('Suppression impossible', $errorMessage);
+        $this->assertStringContainsString('1 véhicule(s)', $errorMessage);
+        $this->assertStringContainsString('1 ordre(s) de réparation', $errorMessage);
+        $this->assertNotSoftDeleted('customers', ['id' => $linkedCustomer->id]);
+
+        // 2. Unlinked customer can be deleted cleanly
+        $freeCustomer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Client Libre',
+            'phone' => '699445577',
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->delete("/clients/{$freeCustomer->id}")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSoftDeleted('customers', ['id' => $freeCustomer->id]);
+    }
 }
