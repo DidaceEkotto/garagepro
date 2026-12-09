@@ -18,6 +18,7 @@ const props = defineProps({
     agencies: { type: Array, default: () => [] },
     liveCashSessions: { type: Array, default: () => [] },
     cashClosuresHistory: { type: Array, default: () => [] },
+    recentCashPayments: { type: Array, default: () => [] },
     repairOrders: { type: Array, default: () => [] },
     agedCustomerBalance: { type: Array, default: () => [] },
 });
@@ -29,8 +30,28 @@ function fmt(n) {
     return new Intl.NumberFormat('fr-FR').format(Math.round(Number(n ?? 0))) + ' FCFA';
 }
 
+function paymentMethodLabel(method) {
+    return {
+        especes: 'Espèces',
+        orange_money: 'Orange Money',
+        mtn_momo: 'MTN MoMo',
+        cheque: 'Chèque',
+        virement: 'Virement',
+        carte: 'Carte',
+    }[method] || method || '—';
+}
+
+function paymentNatureLabel(nature) {
+    return {
+        avance: 'Avance',
+        paiement_global: 'Paiement global',
+        reliquat: 'Reliquat / Solde',
+    }[nature] || null;
+}
+
 // --- 1. Caisse Quotidienne (Ouverture / Fermeture) ---
 const selectedCashSession = ref(null);
+const isAddingFundsToOpen = computed(() => selectedCashSession.value?.status === 'open');
 
 const openCashForm = useForm({
     agency_id: '',
@@ -50,9 +71,12 @@ const closeCashForm = useForm({
 
 function openOpenCashModal(sess) {
     selectedCashSession.value = sess;
+    openCashForm.clearErrors();
     openCashForm.agency_id = sess.agency_id;
     openCashForm.closure_date = sess.closure_date;
-    openCashForm.opening_float = sess.previous_closing_balance || 0;
+    openCashForm.opening_float = sess.status === 'open'
+        ? (sess.opening_float || 0)
+        : (sess.previous_closing_balance || 0);
     openCashForm.added_funds = 0;
     openCashForm.added_funds_origin = '';
     openCashForm.notes = '';
@@ -294,7 +318,8 @@ function closeFy(id) {
                             </div>
                             <div class="d-flex flex-wrap gap-2">
                                 <button v-if="sess.status !== 'closed'" type="button" class="btn btn-outline-primary btn-sm" @click="openOpenCashModal(sess)">
-                                    <i class="bi bi-unlock me-1"></i>Ouverture de la caisse
+                                    <i class="bi me-1" :class="sess.status === 'open' ? 'bi-plus-circle' : 'bi-unlock'"></i>
+                                    {{ sess.status === 'open' ? 'Ajouter un apport' : 'Ouverture de la caisse' }}
                                 </button>
                                 <button v-if="sess.status !== 'closed'" type="button" class="btn btn-primary btn-sm" @click="openCloseCashModal(sess)">
                                     <i class="bi bi-lock me-1"></i>Fermer la caisse (Z)
@@ -305,6 +330,70 @@ function closeFy(id) {
                             </div>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <!-- Journal des encaissements / écritures validées -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <div class="fw-bold"><i class="bi bi-receipt me-1 text-primary"></i>Encaissements &amp; Mouvements de caisse</div>
+                        <div class="small text-muted">Toutes les écritures validées via « Nouvelle écriture » apparaissent immédiatement ici, dans les compteurs caisse et dans la Balance âgée.</div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalOrPayment">
+                        <i class="bi bi-plus-lg me-1"></i>Nouvelle écriture
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover table-sm mb-0 align-middle small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date / Heure</th>
+                                <th>Agence</th>
+                                <th>N° d'OR / Réf.</th>
+                                <th>Client (Compte)</th>
+                                <th>Libellé / Nature</th>
+                                <th>Mode de paiement</th>
+                                <th class="text-end">Montant</th>
+                                <th class="text-end">Reçu</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-if="!recentCashPayments.length">
+                                <td colspan="8" class="text-center text-muted py-4">Aucun encaissement enregistré pour le moment.</td>
+                            </tr>
+                            <tr v-for="p in recentCashPayments" :key="`pay-${p.id}`">
+                                <td class="text-nowrap">
+                                    {{ p.paid_at }}
+                                    <span v-if="p.is_today" class="badge bg-success-subtle text-success ms-1">Aujourd'hui</span>
+                                </td>
+                                <td>{{ p.agency_name }}</td>
+                                <td class="fw-semibold text-primary">{{ p.reference_code }}</td>
+                                <td>
+                                    <div class="fw-semibold">{{ p.customer_name || '—' }}</div>
+                                    <span v-if="p.billing_code" class="badge bg-light text-dark border" style="font-size: 0.7rem;">{{ p.billing_code }}</span>
+                                </td>
+                                <td>
+                                    <div>{{ p.label }}</div>
+                                    <span v-if="paymentNatureLabel(p.payment_nature)" class="badge bg-primary-subtle text-primary" style="font-size: 0.7rem;">
+                                        {{ paymentNatureLabel(p.payment_nature) }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-light text-dark border">{{ paymentMethodLabel(p.payment_method) }}</span>
+                                    <div v-if="p.payment_method === 'cheque' && (p.check_number || p.check_bank)" class="text-muted mt-1" style="font-size: 0.72rem;">
+                                        N° {{ p.check_number }} <span v-if="p.check_bank">· {{ p.check_bank }}</span>
+                                    </div>
+                                </td>
+                                <td class="text-end fw-bold text-success text-nowrap">+{{ fmt(p.amount) }}</td>
+                                <td class="text-end">
+                                    <a :href="p.receipt_url" target="_blank" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Télécharger le reçu PDF">
+                                        <i class="bi bi-file-earmark-pdf"></i>
+                                    </a>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
 
@@ -429,6 +518,9 @@ function closeFy(id) {
         <!-- MODAL : NOUVELLE ÉCRITURE (ENCAISSEMENT / AVANCE / RELIQUAT PAR N° D'OR) -->
         <StaticModal id="modalOrPayment" title="Nouvelle écriture — Encaissement / Avance sur OR" size="modal-lg">
             <form @submit.prevent="submitOrPayment">
+                <div v-if="Object.keys(orPaymentForm.errors).length" class="alert alert-danger small mb-3">
+                    <div v-for="(msg, field) in orPaymentForm.errors" :key="field">{{ msg }}</div>
+                </div>
                 <div class="mb-3">
                     <label class="form-label small fw-semibold">Numéro d'OR <span class="text-danger">*</span></label>
                     <RepairOrderAutocomplete
@@ -572,17 +664,36 @@ function closeFy(id) {
             </form>
         </StaticModal>
 
-        <!-- MODAL : OUVERTURE DE LA CAISSE -->
-        <StaticModal id="modalOpenCashAcc" title="Ouverture quotidienne de la caisse">
+        <!-- MODAL : OUVERTURE DE LA CAISSE / APPORT -->
+        <StaticModal id="modalOpenCashAcc" :title="isAddingFundsToOpen ? 'Ajouter un apport en caisse' : 'Ouverture quotidienne de la caisse'">
             <form @submit.prevent="submitOpenCash">
-                <div class="mb-3">
+                <div v-if="Object.keys(openCashForm.errors).length" class="alert alert-danger small mb-3">
+                    <div v-for="(msg, field) in openCashForm.errors" :key="field">{{ msg }}</div>
+                </div>
+
+                <div v-if="isAddingFundsToOpen" class="alert alert-info small mb-3">
+                    Fond d'ouverture actuel de <strong>{{ selectedCashSession?.agency_name }}</strong> :
+                    <strong>{{ fmt(selectedCashSession?.opening_float) }}</strong>
+                </div>
+
+                <div v-if="!isAddingFundsToOpen" class="mb-3">
                     <label class="form-label small fw-semibold">Fond de caisse de la veille (FCFA)</label>
                     <input v-model.number="openCashForm.opening_float" type="number" min="0" class="form-control" required />
                 </div>
+
                 <div class="row g-2 mb-3">
                     <div class="col-md-5">
-                        <label class="form-label small fw-semibold">Rajout / Apport en caisse (FCFA)</label>
-                        <input v-model.number="openCashForm.added_funds" type="number" min="0" class="form-control" />
+                        <label class="form-label small fw-semibold">
+                            {{ isAddingFundsToOpen ? 'Montant de l\'apport (FCFA)' : 'Rajout / Apport en caisse (FCFA)' }}
+                            <span v-if="isAddingFundsToOpen" class="text-danger">*</span>
+                        </label>
+                        <input
+                            v-model.number="openCashForm.added_funds"
+                            type="number"
+                            :min="isAddingFundsToOpen ? 1 : 0"
+                            :required="isAddingFundsToOpen"
+                            class="form-control"
+                        />
                     </div>
                     <div class="col-md-7">
                         <label class="form-label small fw-semibold">Origine des fonds ajoutés</label>
@@ -590,15 +701,18 @@ function closeFy(id) {
                     </div>
                 </div>
                 <div class="alert alert-light border small mb-3">
-                    Total fond d'ouverture : <strong>{{ fmt((openCashForm.opening_float || 0) + (openCashForm.added_funds || 0)) }}</strong>
+                    {{ isAddingFundsToOpen ? 'Nouveau fond d\'ouverture total' : 'Total fond d\'ouverture' }} :
+                    <strong>{{ fmt((openCashForm.opening_float || 0) + (openCashForm.added_funds || 0)) }}</strong>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label small">Notes d'ouverture (optionnel)</label>
+                    <label class="form-label small">Notes (optionnel)</label>
                     <input v-model="openCashForm.notes" type="text" class="form-control" />
                 </div>
                 <div class="d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
-                    <button type="submit" class="btn btn-primary px-4" :disabled="openCashForm.processing">Ouvrir la caisse</button>
+                    <button type="submit" class="btn btn-primary px-4" :disabled="openCashForm.processing">
+                        {{ isAddingFundsToOpen ? 'Ajouter l\'apport' : 'Ouvrir la caisse' }}
+                    </button>
                 </div>
             </form>
         </StaticModal>
@@ -606,6 +720,9 @@ function closeFy(id) {
         <!-- MODAL : FERMETURE DE LA CAISSE (Z) -->
         <StaticModal id="modalCloseCashAcc" title="Fermeture de la caisse (Clôture Z)">
             <form v-if="selectedCashSession" @submit.prevent="submitCloseCash">
+                <div v-if="Object.keys(closeCashForm.errors).length" class="alert alert-danger small mb-3">
+                    <div v-for="(msg, field) in closeCashForm.errors" :key="field">{{ msg }}</div>
+                </div>
                 <div class="alert alert-light border small mb-3">
                     <div>Fond de la veille + Apports : <strong>{{ fmt(selectedCashSession.opening_float) }}</strong></div>
                     <div>Recettes espèces du jour : <strong class="text-success">+{{ fmt(selectedCashSession.cash_total) }}</strong></div>

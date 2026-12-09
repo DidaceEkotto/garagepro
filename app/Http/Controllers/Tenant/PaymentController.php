@@ -16,6 +16,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -274,8 +275,9 @@ class PaymentController extends Controller
 
     public function openCashRegister(Request $request, TenantContext $tenantContext): RedirectResponse
     {
-        if (! $request->user('web')->can('cash_register.manage')) {
-            abort(403);
+        $user = $request->user('web');
+        if (! $user->can('cash_register.manage') && ! $user->can('accounting.manage')) {
+            abort(403, 'Accès refusé pour l\'ouverture de la caisse.');
         }
 
         $validated = $request->validate([
@@ -298,18 +300,37 @@ class PaymentController extends Controller
         }
 
         $addedFunds = (int) ($validated['added_funds'] ?? 0);
-        $totalOpeningFloat = (int) $validated['opening_float'] + $addedFunds;
+        $newOrigin = trim((string) ($validated['added_funds_origin'] ?? ''));
+        $isAddingToOpen = $existing && $existing->status === CashRegisterClosure::STATUS_OPEN;
+
+        if ($isAddingToOpen) {
+            $totalOpeningFloat = $addedFunds > 0
+                ? (int) $existing->opening_float + $addedFunds
+                : (int) $validated['opening_float'];
+            $totalAddedFunds = (int) ($existing->added_funds ?? 0) + $addedFunds;
+            $existingOrigin = trim((string) ($existing->added_funds_origin ?? ''));
+            $combinedOrigin = trim(implode(' · ', array_filter([$existingOrigin, $newOrigin])));
+        } else {
+            $totalOpeningFloat = (int) $validated['opening_float'] + $addedFunds;
+            $totalAddedFunds = $addedFunds;
+            $combinedOrigin = $newOrigin;
+        }
 
         $payload = [
             'status' => CashRegisterClosure::STATUS_OPEN,
-            'opened_by' => $request->user('web')->id,
-            'closed_by' => $request->user('web')->id,
-            'opened_at' => now(),
+            'opened_by' => $existing?->opened_by ?? $user->id,
+            'closed_by' => $user->id,
+            'opened_at' => $existing?->opened_at ?? now(),
             'opening_float' => $totalOpeningFloat,
-            'added_funds' => $addedFunds,
-            'added_funds_origin' => trim((string) ($validated['added_funds_origin'] ?? '')) ?: null,
             'notes' => $validated['notes'] ?? $existing?->notes,
         ];
+
+        if (Schema::hasColumn('cash_register_closures', 'added_funds')) {
+            $payload['added_funds'] = $totalAddedFunds;
+        }
+        if (Schema::hasColumn('cash_register_closures', 'added_funds_origin')) {
+            $payload['added_funds_origin'] = $combinedOrigin !== '' ? mb_substr($combinedOrigin, 0, 255) : null;
+        }
 
         if ($existing) {
             $existing->update($payload);
@@ -322,13 +343,18 @@ class PaymentController extends Controller
             ]);
         }
 
-        return back()->with('success', 'Caisse journalière ouverte avec fond de caisse de '.number_format((int) $validated['opening_float'], 0, ',', ' ').' FCFA.');
+        if ($isAddingToOpen && $addedFunds > 0) {
+            return back()->with('success', 'Apport de '.number_format($addedFunds, 0, ',', ' ').' FCFA ajouté en caisse. Nouveau fond d\'ouverture : '.number_format($totalOpeningFloat, 0, ',', ' ').' FCFA.');
+        }
+
+        return back()->with('success', 'Caisse journalière ouverte avec fond de caisse de '.number_format($totalOpeningFloat, 0, ',', ' ').' FCFA.');
     }
 
     public function closeCashRegister(Request $request, TenantContext $tenantContext): RedirectResponse
     {
-        if (! $request->user('web')->can('cash_register.manage')) {
-            abort(403);
+        $user = $request->user('web');
+        if (! $user->can('cash_register.manage') && ! $user->can('accounting.manage')) {
+            abort(403, 'Accès refusé pour la clôture de la caisse.');
         }
 
         $validated = $request->validate([

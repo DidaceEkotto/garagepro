@@ -610,6 +610,24 @@ class GarageFeedbackLot123Test extends TestCase
             'added_funds_origin' => 'Retrait banque direction',
         ]);
 
+        // 1b. Second cash injection on an already-open register cumulates instead of overwriting
+        $this->actingAs($owner, 'web')
+            ->post('/caisse/ouvrir', [
+                'agency_id' => $agency->id,
+                'opening_float' => 70000,
+                'added_funds' => 30000,
+                'added_funds_origin' => 'Direction',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('cash_register_closures', [
+            'agency_id' => $agency->id,
+            'opening_float' => 100000,
+            'added_funds' => 50000,
+            'added_funds_origin' => 'Retrait banque direction · Direction',
+        ]);
+
         // 2. Create OR Comptoir (Vente externe sans véhicule)
         $this->actingAs($owner, 'web')
             ->post('/ordres-reparation', [
@@ -666,7 +684,7 @@ class GarageFeedbackLot123Test extends TestCase
         $this->assertSame(40000, (int) $invoice->fresh()->paid_amount);
         $this->assertSame(Invoice::STATUS_PARTIAL, $invoice->fresh()->status);
 
-        // Accounting page renders OK with agedCustomerBalance & liveCashSessions
+        // Accounting page renders OK with agedCustomerBalance, liveCashSessions & recentCashPayments
         $this->actingAs($owner, 'web')
             ->get('/comptabilite')
             ->assertOk()
@@ -674,6 +692,13 @@ class GarageFeedbackLot123Test extends TestCase
                 ->component('Tenant/Accounting/Index')
                 ->has('agedCustomerBalance', 1)
                 ->where('agedCustomerBalance.0.billing_code', '411-KAM01')
+                ->where('liveCashSessions.0.opening_float', 100000)
+                ->where('liveCashSessions.0.expected_cash', 100000)
+                ->has('recentCashPayments', 1)
+                ->where('recentCashPayments.0.amount', 40000)
+                ->where('recentCashPayments.0.check_number', 'CHQ-778899')
+                ->where('recentCashPayments.0.check_bank', 'Afriland First Bank')
+                ->where('recentCashPayments.0.billing_code', '411-KAM01')
             );
 
         // 6. Credit note by OR cancels invoice and reopens OR to en_cours

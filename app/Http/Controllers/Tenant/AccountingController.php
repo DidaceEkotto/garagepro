@@ -201,6 +201,35 @@ class AccountingController extends Controller
             ];
         })->sortByDesc('balance_due')->values();
 
+        $recentCashPayments = Payment::with(['agency:id,name'])
+            ->where('status', Payment::STATUS_SUCCESS)
+            ->whereIn('payable_type', [Invoice::class, RepairOrder::class])
+            ->latest('paid_at')
+            ->latest('id')
+            ->take(30)
+            ->get()
+            ->map(function (Payment $p) {
+                $meta = is_array($p->raw_response) ? $p->raw_response : [];
+
+                return [
+                    'id' => $p->id,
+                    'paid_at' => $p->paid_at?->format('d/m/Y H:i') ?? $p->created_at?->format('d/m/Y H:i'),
+                    'is_today' => $p->paid_at?->isToday() ?? false,
+                    'agency_name' => $p->agency?->name ?? '—',
+                    'reference_code' => $p->reference_code ?? '—',
+                    'customer_name' => $meta['customer_name'] ?? null,
+                    'billing_code' => $meta['billing_code'] ?? null,
+                    'label' => $meta['label'] ?? 'Encaissement',
+                    'payment_nature' => $meta['payment_nature'] ?? null,
+                    'payment_method' => $p->payment_method,
+                    'check_number' => $meta['check_number'] ?? null,
+                    'check_bank' => $meta['check_bank'] ?? null,
+                    'amount' => (int) $p->amount,
+                    'receipt_url' => "/paiements/{$p->id}/recu-pdf",
+                ];
+            })
+            ->values();
+
         return Inertia::render('Tenant/Accounting/Index', [
             'balance' => $accounting->generalBalance($tenant, $agencyId),
             'incomeStatement' => $accounting->incomeStatement($tenant, $agencyId),
@@ -212,6 +241,7 @@ class AccountingController extends Controller
             'agencies' => $agencies,
             'liveCashSessions' => $liveCashSessions,
             'cashClosuresHistory' => $cashClosuresHistory,
+            'recentCashPayments' => $recentCashPayments,
             'repairOrders' => $repairOrders,
             'agedCustomerBalance' => $agedCustomerBalance,
         ]);
