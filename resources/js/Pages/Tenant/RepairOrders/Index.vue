@@ -95,9 +95,12 @@ const createForm = useForm({
     order_type: 'atelier',
     reception_id: '',
     customer_id: '',
+    owner_customer_id: '',
+    owner_name: '',
     vehicle_id: '',
     assigned_mechanic_id: '',
     customer_complaint: '',
+    work_description: '',
     opened_at: new Date().toISOString().slice(0, 10),
     vehicle_brand: '',
     vehicle_vin: '',
@@ -321,10 +324,16 @@ function openPreviewModal(order) {
 function closeOrderAction(order) {
     askConfirm({
         title: `Clôturer l'OR ${order.order_number}`,
-        message: 'Confirmez-vous la clôture de cet Ordre de Réparation ? Vous pourrez ensuite prévisualiser la facture ou le remettre en cours en cas d\'erreur avant facturation.',
+        message: 'Confirmez-vous la clôture de cet Ordre de Réparation ? L\'aperçu de l\'OR clôturé s\'affichera automatiquement pour contrôle et impression avant facturation.',
         confirmLabel: 'Clôturer l\'OR',
         confirmClass: 'btn-warning',
-        onConfirm: () => router.post(`/ordres-reparation/${order.id}/cloturer`, {}, { preserveScroll: true }),
+        onConfirm: () => router.post(`/ordres-reparation/${order.id}/cloturer`, {}, {
+            preserveScroll: true,
+            onSuccess: () => {
+                const refreshed = (props.repairOrders?.data ?? []).find((x) => x.id === order.id) || { ...order, status: 'cloture' };
+                openPreviewModal(refreshed);
+            },
+        }),
     });
 }
 
@@ -884,6 +893,18 @@ function submitTask() {
                     </div>
                 </div>
 
+                <div class="border rounded p-3 mb-3 bg-white">
+                    <label class="form-label fw-semibold small mb-2">
+                        <i class="bi bi-card-text text-primary me-1"></i>Libellé des travaux (description détaillée des interventions)
+                    </label>
+                    <textarea
+                        v-model="createForm.work_description"
+                        rows="3"
+                        class="form-control form-control-sm"
+                        placeholder="Ex: Remplacement du pare-chocs avant et de la calandre, remise en état, préparation et mise en peinture..."
+                    ></textarea>
+                </div>
+
                 <div class="border rounded p-3 mb-4 bg-light">
                     <label class="form-label fw-semibold small mb-2">
                         <i class="bi bi-chat-left-text text-primary me-1"></i>Ressenti client / Problèmes signalés par le client
@@ -903,13 +924,14 @@ function submitTask() {
             </form>
         </StaticModal>
 
-        <!-- Aperçu avant facturation -->
-        <StaticModal id="modalInvoicePreview" :title="previewOrder ? `Aperçu Facture — ${previewOrder.order_number}` : 'Aperçu Facture'" size="modal-lg">
+        <!-- Aperçu de l'OR (avant facturation, imprimable) -->
+        <StaticModal id="modalInvoicePreview" :title="previewOrder ? `Aperçu de l'OR — ${previewOrder.order_number}` : 'Aperçu de l\'OR'" size="modal-lg">
             <div v-if="previewOrder">
                 <div class="border rounded p-3 bg-light mb-3 small">
                     <div class="row g-2">
                         <div class="col-md-6">
-                            <div><strong>DOIT :</strong> {{ previewOrder.customer?.name }}</div>
+                            <div><strong>DOIT (Client facturé) :</strong> {{ previewOrder.customer?.name }}</div>
+                            <div v-if="previewOrder.owner_name || previewOrder.owner_customer?.name"><strong>Propriétaire du véhicule :</strong> {{ previewOrder.owner_name || previewOrder.owner_customer?.name }}</div>
                             <div><strong>Tél :</strong> {{ previewOrder.customer?.phone || '—' }}</div>
                             <div><strong>Agence :</strong> {{ previewOrder.agency?.name }} <span v-if="previewOrder.agency?.code">({{ previewOrder.agency.code }})</span></div>
                         </div>
@@ -920,8 +942,8 @@ function submitTask() {
                             <div><strong>Kilométrage :</strong> {{ previewOrder.vehicle?.mileage ? `${previewOrder.vehicle.mileage} km` : '—' }}</div>
                         </div>
                     </div>
-                    <div v-if="previewOrder.customer_complaint" class="mt-2 pt-2 border-top">
-                        <strong>LIBELLÉ :</strong> {{ previewOrder.customer_complaint }}
+                    <div v-if="previewOrder.work_description || previewOrder.customer_complaint" class="mt-2 pt-2 border-top" style="white-space: pre-line;">
+                        <strong>LIBELLÉ DES TRAVAUX :</strong> {{ previewOrder.work_description || previewOrder.customer_complaint }}
                     </div>
                 </div>
 
@@ -984,16 +1006,15 @@ function submitTask() {
                         data-bs-dismiss="modal"
                         @click="reopenOrderAction(previewOrder)"
                     >
-                        <i class="bi bi-arrow-counterclockwise me-1"></i>Erreur détectée — Remettre en cours
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Remettre en cours
                     </button>
-                    <Link
-                        v-if="!hasActiveInvoice(previewOrder)"
-                        :href="`/factures?repair_order_id=${previewOrder.id}`"
-                        class="btn btn-success"
-                        data-bs-dismiss="modal"
+                    <a
+                        :href="`/ordres-reparation/${previewOrder.id}/pdf`"
+                        target="_blank"
+                        class="btn btn-primary"
                     >
-                        <i class="bi bi-receipt me-1"></i>Passer à la facturation
-                    </Link>
+                        <i class="bi bi-printer me-1"></i>Imprimer / PDF l'OR
+                    </a>
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fermer</button>
                 </div>
             </div>

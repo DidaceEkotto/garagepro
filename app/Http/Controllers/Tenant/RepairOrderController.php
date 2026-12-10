@@ -16,9 +16,12 @@ use App\Models\VehicleReception;
 use App\Services\NumberSequenceService;
 use App\Services\StockService;
 use App\Services\TenantContext;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -32,6 +35,7 @@ class RepairOrderController extends Controller
         $user = $request->user('web');
         $query = RepairOrder::with([
             'customer',
+            'ownerCustomer:id,name,phone',
             'vehicle',
             'agency:id,name,code',
             'mechanic',
@@ -82,6 +86,7 @@ class RepairOrderController extends Controller
         $repairOrder->ensureTrackingToken();
         $repairOrder->load([
             'customer',
+            'ownerCustomer:id,name,phone',
             'vehicle',
             'agency:id,name,code',
             'mechanic:id,name',
@@ -101,6 +106,56 @@ class RepairOrderController extends Controller
                 ->get(['id', 'sku', 'name', 'category', 'selling_price', 'quantity_on_hand']),
             'mechanics' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
+    }
+
+    public function pdf(RepairOrder $repairOrder, TenantContext $tenantContext): HttpResponse
+    {
+        $this->authorize('view', $repairOrder);
+
+        $repairOrder->load([
+            'customer',
+            'ownerCustomer',
+            'vehicle',
+            'agency:id,name,code',
+            'mechanic:id,name',
+            'reception',
+            'stockMovements' => fn ($q) => $q->where('type', 'sortie_or')->with('part:id,sku,name,category,selling_price'),
+        ]);
+
+        $tenant = $tenantContext->getTenant();
+        $pdf = Pdf::loadView('pdf.repair_order', [
+            'order' => $repairOrder,
+            'tenant' => $tenant,
+            'vatRate' => (float) ($tenant?->vat_rate ?? 0),
+        ]);
+
+        return $pdf->stream("OR-{$repairOrder->order_number}.pdf");
+    }
+
+    public function updateWorkDescription(
+        Request $request,
+        RepairOrder $repairOrder,
+        TenantContext $tenantContext
+    ): RedirectResponse {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours pour modifier le libellé des travaux.');
+        }
+
+        $validated = $request->validate([
+            'work_description' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        if (Schema::hasColumn('repair_orders', 'work_description')) {
+            $repairOrder->update([
+                'work_description' => trim((string) ($validated['work_description'] ?? '')) ?: null,
+            ]);
+        }
+
+        AuditLog::record('repair_order.work_description_updated', subject: $repairOrder, actor: $request->user('web'), tenantId: $tenantContext->id(), request: $request);
+
+        return back()->with('success', 'Libellé des travaux enregistré.');
     }
 
     public function addPart(
@@ -236,9 +291,25 @@ class RepairOrderController extends Controller
             }
 
             $orderType = $data['order_type'] ?? RepairOrder::TYPE_ATELIER;
+            $extraPayload = [];
+            if (Schema::hasColumn('repair_orders', 'owner_customer_id')) {
+                $extraPayload['owner_customer_id'] = ! empty($data['owner_customer_id']) ? (int) $data['owner_customer_id'] : null;
+            }
+            if (Schema::hasColumn('repair_orders', 'owner_name')) {
+                $ownerName = trim((string) ($data['owner_name'] ?? ''));
+                if ($ownerName === '' && ! empty($data['owner_customer_id'])) {
+                    $ownerName = (string) (Customer::where('id', (int) $data['owner_customer_id'])->value('name') ?? '');
+                }
+                $extraPayload['owner_name'] = $ownerName !== '' ? $ownerName : null;
+            }
+            if (Schema::hasColumn('repair_orders', 'work_description')) {
+                $extraPayload['work_description'] = trim((string) ($data['work_description'] ?? '')) ?: null;
+            }
+
             $order = RepairOrder::create([
                 'agency_id' => $data['agency_id'],
                 'customer_id' => $data['customer_id'],
+                ...$extraPayload,
                 'vehicle_id' => $orderType === RepairOrder::TYPE_COMPTOIR ? null : ($vehicle?->id ?? ($data['vehicle_id'] ?? null)),
                 'reception_id' => $orderType === RepairOrder::TYPE_COMPTOIR ? null : ($data['reception_id'] ?? null),
                 'assigned_mechanic_id' => $data['assigned_mechanic_id'] ?? null,
@@ -523,10 +594,19 @@ class RepairOrderController extends Controller
             $agencyCode = 'AG'.str_pad((string) $agency->id, 2, '0', STR_PAD_LEFT);
         }
 
+        $ownerPayload = [];
+        if (Schema::hasColumn('repair_orders', 'owner_customer_id') && $reception->owner_customer_id) {
+            $ownerPayload['owner_customer_id'] = $reception->owner_customer_id;
+        }
+        if (Schema::hasColumn('repair_orders', 'owner_name') && $reception->owner_name) {
+            $ownerPayload['owner_name'] = $reception->owner_name;
+        }
+
         $order = RepairOrder::create([
             'tenant_id' => $tenantId,
             'agency_id' => $reception->agency_id,
             'customer_id' => $reception->customer_id,
+            ...$ownerPayload,
             'vehicle_id' => $reception->vehicle_id,
             'reception_id' => $reception->id,
             'order_number' => $sequences->nextRepairOrderNumber($tenantId, $agencyCode),

@@ -451,6 +451,7 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::post('/receptions/vehicules-courtoisie', [VehicleReceptionController::class, 'storeCourtesyVehicle'])->name('tenant.receptions.courtesy.store');
         Route::patch('/receptions/vehicules-courtoisie/{courtesyVehicle}/statut', [VehicleReceptionController::class, 'updateCourtesyStatus'])->name('tenant.receptions.courtesy.status');
         Route::get('/receptions/{reception}/modifier', [VehicleReceptionController::class, 'edit'])->name('tenant.receptions.edit');
+        Route::get('/receptions/{reception}/pdf', [VehicleReceptionController::class, 'pdf'])->name('tenant.receptions.pdf');
         Route::put('/receptions/{reception}', [VehicleReceptionController::class, 'update'])->name('tenant.receptions.update');
         Route::post('/receptions/{reception}', [VehicleReceptionController::class, 'update'])->name('tenant.receptions.update_post');
         Route::post('/receptions/{reception}/retour-courtoisie', [VehicleReceptionController::class, 'returnCourtesy'])->name('tenant.receptions.return_courtesy');
@@ -460,6 +461,8 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::get('/ordres-reparation', [RepairOrderController::class, 'index'])->name('tenant.repair_orders.index');
         Route::post('/ordres-reparation', [RepairOrderController::class, 'store'])->name('tenant.repair_orders.store');
         Route::get('/ordres-reparation/{repairOrder}', [RepairOrderController::class, 'show'])->name('tenant.repair_orders.show');
+        Route::get('/ordres-reparation/{repairOrder}/pdf', [RepairOrderController::class, 'pdf'])->name('tenant.repair_orders.pdf');
+        Route::patch('/ordres-reparation/{repairOrder}/libelle-travaux', [RepairOrderController::class, 'updateWorkDescription'])->name('tenant.repair_orders.work_description');
         Route::post('/ordres-reparation/{repairOrder}/pieces', [RepairOrderController::class, 'addPart'])->name('tenant.repair_orders.parts.store');
         Route::post('/ordres-reparation/{repairOrder}/diagnostic', [RepairOrderController::class, 'saveDiagnostic'])->name('tenant.repair_orders.diagnostic');
         Route::post('/ordres-reparation/{repairOrder}/taches', [RepairOrderController::class, 'addTask'])->name('tenant.repair_orders.tasks.store');

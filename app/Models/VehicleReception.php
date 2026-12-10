@@ -18,6 +18,8 @@ class VehicleReception extends Model
         'tenant_id',
         'agency_id',
         'customer_id',
+        'owner_customer_id',
+        'owner_name',
         'vehicle_id',
         'appointment_id',
         'received_by',
@@ -65,6 +67,11 @@ class VehicleReception extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function ownerCustomer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'owner_customer_id');
     }
 
     public function vehicle(): BelongsTo

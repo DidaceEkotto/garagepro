@@ -417,6 +417,9 @@ function returnCourtesy(id) {
                                 </td>
                                 <td>
                                     <div>{{ r.customer?.name }}</div>
+                                    <div v-if="r.owner_name || r.owner_customer?.name" class="small text-primary">
+                                        Propriétaire : <strong>{{ r.owner_name || r.owner_customer?.name }}</strong>
+                                    </div>
                                     <div class="small text-muted">{{ r.agency?.name ?? '' }}</div>
                                 </td>
                                 <td class="small">
@@ -430,6 +433,9 @@ function returnCourtesy(id) {
                                     <button type="button" class="btn btn-primary btn-sm me-1" @click="generateOrFromReception(r.id)">
                                         <i class="bi bi-wrench-adjustable me-1"></i>Générer l'OR
                                     </button>
+                                    <a :href="`/receptions/${r.id}/pdf`" target="_blank" class="btn btn-outline-dark btn-sm me-1" title="Imprimer la fiche de réception">
+                                        <i class="bi bi-printer me-1"></i>Imprimer
+                                    </a>
                                     <Link :href="`/receptions/${r.id}/modifier`" class="btn btn-outline-secondary btn-sm me-1">
                                         <i class="bi bi-pencil-square me-1"></i>Modifier
                                     </Link>

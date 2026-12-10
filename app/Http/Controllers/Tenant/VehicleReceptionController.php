@@ -13,9 +13,12 @@ use App\Models\Vehicle;
 use App\Models\VehicleReception;
 use App\Services\SecureUploadService;
 use App\Services\TenantContext;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -25,7 +28,7 @@ class VehicleReceptionController extends Controller
     {
         $this->authorize('viewAny', VehicleReception::class);
 
-        $receptions = VehicleReception::with(['customer', 'vehicle', 'agency', 'courtesyVehicle', 'receiver:id,name', 'appointment:id,reason,scheduled_at'])
+        $receptions = VehicleReception::with(['customer', 'ownerCustomer:id,name,phone', 'vehicle', 'agency', 'courtesyVehicle', 'receiver:id,name', 'appointment:id,reason,scheduled_at'])
             ->latest('received_at')
             ->paginate(20);
 
@@ -102,10 +105,23 @@ class VehicleReceptionController extends Controller
         }
 
         $reception = DB::transaction(function () use ($data, $tenantId, $request, $photoPaths, $signaturePath) {
+            $ownerPayload = [];
+            if (Schema::hasColumn('vehicle_receptions', 'owner_customer_id')) {
+                $ownerPayload['owner_customer_id'] = ! empty($data['owner_customer_id']) ? (int) $data['owner_customer_id'] : null;
+            }
+            if (Schema::hasColumn('vehicle_receptions', 'owner_name')) {
+                $ownerName = trim((string) ($data['owner_name'] ?? ''));
+                if ($ownerName === '' && ! empty($data['owner_customer_id'])) {
+                    $ownerName = (string) (Customer::where('id', (int) $data['owner_customer_id'])->value('name') ?? '');
+                }
+                $ownerPayload['owner_name'] = $ownerName !== '' ? $ownerName : null;
+            }
+
             $reception = VehicleReception::create([
                 'tenant_id' => $tenantId,
                 'agency_id' => $data['agency_id'],
                 'customer_id' => $data['customer_id'],
+                ...$ownerPayload,
                 'vehicle_id' => $data['vehicle_id'],
                 'appointment_id' => $data['appointment_id'] ?? null,
                 'received_by' => $request->user('web')->id,
@@ -147,6 +163,20 @@ class VehicleReceptionController extends Controller
 
         return redirect()->route('tenant.receptions.index')
             ->with('success', 'Réception du véhicule enregistrée avec succès.');
+    }
+
+    public function pdf(VehicleReception $reception, TenantContext $tenantContext): HttpResponse
+    {
+        $this->authorize('view', $reception);
+
+        $reception->load(['customer', 'ownerCustomer', 'vehicle', 'agency', 'receiver:id,name', 'courtesyVehicle']);
+
+        $pdf = Pdf::loadView('pdf.reception', [
+            'reception' => $reception,
+            'tenant' => $tenantContext->getTenant(),
+        ]);
+
+        return $pdf->stream("fiche-reception-{$reception->id}.pdf");
     }
 
     public function edit(VehicleReception $reception, SecureUploadService $uploadService): Response

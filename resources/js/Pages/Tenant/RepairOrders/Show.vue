@@ -147,13 +147,26 @@ function submitTask() {
     });
 }
 
+const workForm = useForm({
+    work_description: props.repairOrder?.work_description ?? '',
+});
+
+function submitWorkDescription() {
+    workForm.patch(`/ordres-reparation/${props.repairOrder.id}/libelle-travaux`, {
+        preserveScroll: true,
+    });
+}
+
 function closeOrderAction() {
     askConfirm({
         title: `Clôturer l'OR ${props.repairOrder.order_number}`,
-        message: 'Confirmez-vous la clôture de cet Ordre de Réparation ? Vous pourrez ensuite prévisualiser la facture ou le remettre en cours en cas d\'erreur avant facturation.',
+        message: 'Confirmez-vous la clôture de cet Ordre de Réparation ? L\'aperçu de l\'OR clôturé s\'affichera automatiquement pour contrôle et impression avant facturation.',
         confirmLabel: 'Clôturer l\'OR',
         confirmClass: 'btn-warning',
-        onConfirm: () => router.post(`/ordres-reparation/${props.repairOrder.id}/cloturer`, {}, { preserveScroll: true }),
+        onConfirm: () => router.post(`/ordres-reparation/${props.repairOrder.id}/cloturer`, {}, {
+            preserveScroll: true,
+            onSuccess: () => openPreviewModal(),
+        }),
     });
 }
 
@@ -192,6 +205,9 @@ function openPreviewModal() {
                     <p class="text-muted small mb-0">
                         {{ repairOrder.customer?.name }}
                         <span v-if="repairOrder.customer?.billing_code" class="badge bg-primary-subtle text-primary ms-1">{{ repairOrder.customer.billing_code }}</span>
+                        <span v-if="repairOrder.owner_name || repairOrder.owner_customer?.name" class="ms-1 text-primary">
+                            · Propriétaire : <strong>{{ repairOrder.owner_name || repairOrder.owner_customer?.name }}</strong>
+                        </span>
                         <span v-if="repairOrder.vehicle"> · {{ repairOrder.vehicle.license_plate }} {{ repairOrder.vehicle.brand }}</span>
                     </p>
                 </div>
@@ -202,8 +218,11 @@ function openPreviewModal() {
                     {{ repairOrder.status === 'cloture' ? 'Clôturé (non facturé)' : repairOrder.status }}
                 </span>
                 <button type="button" class="btn btn-outline-dark btn-sm" @click="openPreviewModal">
-                    <i class="bi bi-file-earmark-text me-1"></i>Aperçu Facture
+                    <i class="bi bi-file-earmark-text me-1"></i>Aperçu OR
                 </button>
+                <a :href="`/ordres-reparation/${repairOrder.id}/pdf`" target="_blank" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-printer me-1"></i>Imprimer OR
+                </a>
                 <button v-if="!isOrderLocked" type="button" class="btn btn-warning btn-sm text-dark" @click="closeOrderAction">
                     <i class="bi bi-check2-square me-1"></i>Clôturer l'OR
                 </button>
@@ -222,6 +241,32 @@ function openPreviewModal() {
         <div v-if="repairOrder.customer_complaint" class="alert alert-light border small mb-3">
             <strong><i class="bi bi-chat-left-text text-primary me-1"></i>Ressenti / Plainte client :</strong>
             {{ repairOrder.customer_complaint }}
+        </div>
+
+        <!-- Cadre dédié : Libellé des travaux (sous les informations véhicule) -->
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                <span class="fw-bold small"><i class="bi bi-card-text text-primary me-1"></i>Libellé des travaux</span>
+                <span v-if="isOrderLocked" class="badge bg-light text-muted border">Lecture seule</span>
+            </div>
+            <div class="card-body py-3">
+                <form v-if="!isOrderLocked" @submit.prevent="submitWorkDescription">
+                    <textarea
+                        v-model="workForm.work_description"
+                        rows="3"
+                        class="form-control form-control-sm mb-2"
+                        placeholder="Ex: Remplacement du pare-chocs avant et de la calandre, remise en état aile droite, préparation et mise en peinture..."
+                    ></textarea>
+                    <div class="d-flex justify-content-end">
+                        <button type="submit" class="btn btn-primary btn-sm" :disabled="workForm.processing">
+                            <i class="bi bi-save me-1"></i>Enregistrer le libellé des travaux
+                        </button>
+                    </div>
+                </form>
+                <div v-else class="small text-dark" style="white-space: pre-line;">
+                    {{ repairOrder.work_description || 'Aucun libellé de travaux renseigné.' }}
+                </div>
+            </div>
         </div>
 
         <div class="card border-0 shadow-sm">
@@ -498,12 +543,13 @@ function openPreviewModal() {
             </div>
         </div>
 
-        <!-- Aperçu Facture -->
-        <StaticModal id="modalShowInvoicePreview" :title="`Aperçu Facture — ${repairOrder.order_number}`" size="modal-lg">
+        <!-- Aperçu de l'OR -->
+        <StaticModal id="modalShowInvoicePreview" :title="`Aperçu de l'OR — ${repairOrder.order_number}`" size="modal-lg">
             <div class="border rounded p-3 bg-light mb-3 small">
                 <div class="row g-2">
                     <div class="col-md-6">
-                        <div><strong>DOIT :</strong> {{ repairOrder.customer?.name }}</div>
+                        <div><strong>DOIT (Client facturé) :</strong> {{ repairOrder.customer?.name }}</div>
+                        <div v-if="repairOrder.owner_name || repairOrder.owner_customer?.name"><strong>Propriétaire du véhicule :</strong> {{ repairOrder.owner_name || repairOrder.owner_customer?.name }}</div>
                         <div><strong>Tél :</strong> {{ repairOrder.customer?.phone || '—' }}</div>
                         <div><strong>Agence :</strong> {{ repairOrder.agency?.name }} <span v-if="repairOrder.agency?.code">({{ repairOrder.agency.code }})</span></div>
                     </div>
@@ -512,6 +558,9 @@ function openPreviewModal() {
                         <div><strong>Immatriculation :</strong> {{ repairOrder.vehicle?.license_plate || '—' }}</div>
                         <div><strong>Châssis (VIN) :</strong> {{ repairOrder.vehicle?.vin || '—' }}</div>
                     </div>
+                </div>
+                <div v-if="repairOrder.work_description || repairOrder.customer_complaint" class="mt-2 pt-2 border-top" style="white-space: pre-line;">
+                    <strong>LIBELLÉ DES TRAVAUX :</strong> {{ repairOrder.work_description || repairOrder.customer_complaint }}
                 </div>
             </div>
 
@@ -566,6 +615,9 @@ function openPreviewModal() {
             </div>
 
             <div class="d-flex justify-content-end gap-2">
+                <a :href="`/ordres-reparation/${repairOrder.id}/pdf`" target="_blank" class="btn btn-primary">
+                    <i class="bi bi-printer me-1"></i>Imprimer / PDF l'OR
+                </a>
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fermer</button>
             </div>
         </StaticModal>

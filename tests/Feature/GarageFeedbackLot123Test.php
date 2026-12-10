@@ -774,4 +774,96 @@ class GarageFeedbackLot123Test extends TestCase
 
         $this->assertSoftDeleted('customers', ['id' => $freeCustomer->id]);
     }
+
+    public function test_reception_owner_vs_billed_client_work_description_and_printable_pdfs(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $insurer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Zénith Assurance',
+            'billing_code' => '411-ZEN01',
+            'phone' => '699000111',
+            'type' => 'assurance',
+        ]);
+
+        $vehicleOwner = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Camtel',
+            'phone' => '699000222',
+            'type' => 'entreprise',
+        ]);
+
+        $vehicle = Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $vehicleOwner->id,
+            'license_plate' => 'CE-237-CM',
+            'brand' => 'Toyota',
+            'model' => 'Hilux',
+        ]);
+
+        // 1. Create reception with billed client (Zénith) and distinct vehicle owner (Camtel)
+        $this->actingAs($owner, 'web')
+            ->post('/receptions', [
+                'agency_id' => $agency->id,
+                'customer_id' => $insurer->id,
+                'owner_customer_id' => $vehicleOwner->id,
+                'owner_name' => 'Camtel',
+                'vehicle_id' => $vehicle->id,
+                'visit_reason' => 'accident',
+                'mileage_in' => 45000,
+                'fuel_level' => 60,
+                'notes' => 'Choc avant droit',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $reception = \App\Models\VehicleReception::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertSame($insurer->id, $reception->customer_id);
+        $this->assertSame($vehicleOwner->id, $reception->owner_customer_id);
+        $this->assertSame('Camtel', $reception->owner_name);
+
+        // 2. Reception PDF is printable
+        $this->actingAs($owner, 'web')
+            ->get("/receptions/{$reception->id}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 3. Generate OR from reception carries owner info
+        $this->actingAs($owner, 'web')
+            ->post("/receptions/{$reception->id}/generer-or")
+            ->assertRedirect();
+
+        $ro = RepairOrder::where('reception_id', $reception->id)->firstOrFail();
+        $this->assertSame($insurer->id, $ro->customer_id);
+        $this->assertSame($vehicleOwner->id, $ro->owner_customer_id);
+        $this->assertSame('Camtel', $ro->owner_name);
+
+        // 4. Update Libellé des travaux on OR
+        $this->actingAs($owner, 'web')
+            ->patch("/ordres-reparation/{$ro->id}/libelle-travaux", [
+                'work_description' => 'Remplacement du pare-chocs, de la calandre, remise en état, préparation et mise en peinture.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            'Remplacement du pare-chocs, de la calandre, remise en état, préparation et mise en peinture.',
+            $ro->fresh()->work_description
+        );
+
+        // 5. Close OR (unbilled) and print OR PDF
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/cloturer")
+            ->assertRedirect();
+
+        $this->assertSame(RepairOrder::STATUS_CLOSED, $ro->fresh()->status);
+
+        $this->actingAs($owner, 'web')
+            ->get("/ordres-reparation/{$ro->id}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+    }
 }

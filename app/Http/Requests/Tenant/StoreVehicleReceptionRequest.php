@@ -29,6 +29,12 @@ class StoreVehicleReceptionRequest extends FormRequest
                 'integer',
                 Rule::exists('customers', 'id')->where('tenant_id', $tenantId),
             ],
+            'owner_customer_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('customers', 'id')->where('tenant_id', $tenantId),
+            ],
+            'owner_name' => ['nullable', 'string', 'max:150'],
             'vehicle_id' => [
                 'required',
                 'integer',

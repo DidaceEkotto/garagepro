@@ -19,6 +19,8 @@ const props = defineProps({
 const form = useForm({
     agency_id: props.agencies?.[0]?.id ?? '',
     customer_id: '',
+    owner_customer_id: '',
+    owner_name: '',
     vehicle_id: '',
     appointment_id: '',
     courtesy_vehicle_id: '',
@@ -71,9 +73,27 @@ function hasBelongingChip(label) {
     return (form.belongings_left || '').toLowerCase().includes(label.toLowerCase());
 }
 
+const ownerSameAsClient = ref(true);
+
+watch(ownerSameAsClient, (same) => {
+    if (same) {
+        form.owner_customer_id = '';
+        form.owner_name = '';
+    }
+});
+
 const filteredVehicles = computed(() => {
-    if (!form.customer_id) return props.vehicles ?? [];
-    return (props.vehicles ?? []).filter((v) => Number(v.customer_id) === Number(form.customer_id));
+    const all = props.vehicles ?? [];
+    if (!ownerSameAsClient.value) {
+        if (form.owner_customer_id) {
+            const owned = all.filter((v) => Number(v.customer_id) === Number(form.owner_customer_id));
+            return owned.length ? owned : all;
+        }
+        return all;
+    }
+    if (!form.customer_id) return all;
+    const byCustomer = all.filter((v) => Number(v.customer_id) === Number(form.customer_id));
+    return byCustomer.length ? byCustomer : all;
 });
 
 const selectedVehicle = computed(() =>
@@ -264,12 +284,12 @@ function submitReception() {
                                 </div>
 
                                 <div class="col-md-4">
-                                    <label class="form-label small fw-semibold">Client *</label>
+                                    <label class="form-label small fw-semibold">Client à facturer (DOIT) *</label>
                                     <SearchableSelectAutocomplete
                                         v-model="form.customer_id"
                                         :options="customers"
                                         :format-option="(c) => [c.name, c.first_name, c.phone ? `(${c.phone})` : ''].filter(Boolean).join(' ')"
-                                        placeholder="Commencer à saisir le nom du client..."
+                                        placeholder="Ex: Zénith Assurance ou nom du client..."
                                         empty-text="Aucun client trouvé."
                                         required
                                     />
@@ -285,6 +305,37 @@ function submitReception() {
                                         </option>
                                     </select>
                                     <div v-if="form.errors.vehicle_id" class="text-danger small mt-1">{{ form.errors.vehicle_id }}</div>
+                                </div>
+
+                                <!-- Distinction Propriétaire du véhicule vs Client facturé -->
+                                <div class="col-12">
+                                    <div class="form-check form-switch small">
+                                        <input id="ownerSameCheck" v-model="ownerSameAsClient" class="form-check-input" type="checkbox" />
+                                        <label class="form-check-label fw-semibold" for="ownerSameCheck">
+                                            Le propriétaire du véhicule est le client facturé
+                                        </label>
+                                    </div>
+                                    <div v-if="!ownerSameAsClient" class="row g-2 mt-2 p-2 rounded border bg-light">
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold mb-1">Propriétaire du véhicule (ex: Camtel)</label>
+                                            <SearchableSelectAutocomplete
+                                                v-model="form.owner_customer_id"
+                                                :options="customers"
+                                                :format-option="(c) => [c.name, c.first_name, c.phone ? `(${c.phone})` : ''].filter(Boolean).join(' ')"
+                                                placeholder="Rechercher le propriétaire dans les clients..."
+                                                empty-text="Aucun propriétaire trouvé."
+                                            />
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold mb-1">Ou nom libre du propriétaire</label>
+                                            <input
+                                                v-model="form.owner_name"
+                                                type="text"
+                                                class="form-control form-control-sm"
+                                                placeholder="Ex: Camtel, Ministère..."
+                                            />
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <!-- Lien rapide avec un RDV existant -->
