@@ -52,6 +52,7 @@ function paymentNatureLabel(nature) {
 // --- 1. Caisse Quotidienne (Ouverture / Fermeture) ---
 const selectedCashSession = ref(null);
 const isAddingFundsToOpen = computed(() => selectedCashSession.value?.status === 'open');
+const isReopeningClosed = computed(() => selectedCashSession.value?.status === 'closed' || openCashForm.reopen);
 
 const openCashForm = useForm({
     agency_id: '',
@@ -59,6 +60,7 @@ const openCashForm = useForm({
     opening_float: 0,
     added_funds: 0,
     added_funds_origin: '',
+    reopen: false,
     notes: '',
 });
 
@@ -74,9 +76,23 @@ function openOpenCashModal(sess) {
     openCashForm.clearErrors();
     openCashForm.agency_id = sess.agency_id;
     openCashForm.closure_date = sess.closure_date;
+    openCashForm.reopen = false;
     openCashForm.opening_float = sess.status === 'open'
         ? (sess.opening_float || 0)
         : (sess.previous_closing_balance || 0);
+    openCashForm.added_funds = 0;
+    openCashForm.added_funds_origin = '';
+    openCashForm.notes = '';
+    window.bootstrap?.Modal.getOrCreateInstance(document.getElementById('modalOpenCashAcc'))?.show();
+}
+
+function openReopenCashModal(sess) {
+    selectedCashSession.value = sess;
+    openCashForm.clearErrors();
+    openCashForm.agency_id = sess.agency_id;
+    openCashForm.closure_date = sess.closure_date;
+    openCashForm.reopen = true;
+    openCashForm.opening_float = sess.counted_cash ?? sess.expected_cash ?? 0;
     openCashForm.added_funds = 0;
     openCashForm.added_funds_origin = '';
     openCashForm.notes = '';
@@ -316,7 +332,12 @@ function closeFy(id) {
                                 <span><strong>Solde réel recettes :</strong> {{ fmt(sess.total_amount) }}</span>
                                 <span><strong>Espèces en caisse :</strong> <span class="text-primary fw-bold">{{ fmt(sess.expected_cash) }}</span></span>
                             </div>
-                            <div class="d-flex flex-wrap gap-2">
+                            <div v-if="sess.vacation_history?.length" class="alert alert-light border py-1 px-2 small mb-2">
+                                <div v-for="vh in sess.vacation_history" :key="`vh-${sess.agency_id}-${vh.vacation}`">
+                                    <strong>Vacation {{ vh.vacation }}</strong> ({{ vh.opened_at || '—' }} → {{ vh.closed_at || '—' }}) · Compté : <strong>{{ fmt(vh.counted_cash) }}</strong> · Recettes : {{ fmt(vh.total_amount) }}
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
                                 <button v-if="sess.status !== 'closed'" type="button" class="btn btn-outline-primary btn-sm" @click="openOpenCashModal(sess)">
                                     <i class="bi me-1" :class="sess.status === 'open' ? 'bi-plus-circle' : 'bi-unlock'"></i>
                                     {{ sess.status === 'open' ? 'Ajouter un apport' : 'Ouverture de la caisse' }}
@@ -324,9 +345,14 @@ function closeFy(id) {
                                 <button v-if="sess.status !== 'closed'" type="button" class="btn btn-primary btn-sm" @click="openCloseCashModal(sess)">
                                     <i class="bi bi-lock me-1"></i>Fermer la caisse (Z)
                                 </button>
-                                <span v-else class="text-muted small">
-                                    Clôturée · Compté : <strong>{{ fmt(sess.counted_cash) }}</strong> · Écart : <strong>{{ fmt(sess.cash_discrepancy) }}</strong>
-                                </span>
+                                <template v-else>
+                                    <span class="text-muted small">
+                                        Clôturée · Compté : <strong>{{ fmt(sess.counted_cash) }}</strong> · Écart : <strong>{{ fmt(sess.cash_discrepancy) }}</strong>
+                                    </span>
+                                    <button type="button" class="btn btn-outline-success btn-sm" @click="openReopenCashModal(sess)">
+                                        <i class="bi bi-unlock me-1"></i>Rouvrir la caisse (Nouvelle vacation)
+                                    </button>
+                                </template>
                             </div>
                         </div>
                     </div>
@@ -664,8 +690,8 @@ function closeFy(id) {
             </form>
         </StaticModal>
 
-        <!-- MODAL : OUVERTURE DE LA CAISSE / APPORT -->
-        <StaticModal id="modalOpenCashAcc" :title="isAddingFundsToOpen ? 'Ajouter un apport en caisse' : 'Ouverture quotidienne de la caisse'">
+        <!-- MODAL : OUVERTURE DE LA CAISSE / APPORT / REOUVERTURE VACATION -->
+        <StaticModal id="modalOpenCashAcc" :title="isReopeningClosed ? 'Rouvrir la caisse (Nouvelle vacation / Après-midi)' : (isAddingFundsToOpen ? 'Ajouter un apport en caisse' : 'Ouverture quotidienne de la caisse')">
             <form @submit.prevent="submitOpenCash">
                 <div v-if="Object.keys(openCashForm.errors).length" class="alert alert-danger small mb-3">
                     <div v-for="(msg, field) in openCashForm.errors" :key="field">{{ msg }}</div>
@@ -677,7 +703,9 @@ function closeFy(id) {
                 </div>
 
                 <div v-if="!isAddingFundsToOpen" class="mb-3">
-                    <label class="form-label small fw-semibold">Fond de caisse de la veille (FCFA)</label>
+                    <label class="form-label small fw-semibold">
+                        {{ isReopeningClosed ? 'Solde de reprise en caisse (clôture précédente) (FCFA)' : 'Fond de caisse de la veille (FCFA)' }}
+                    </label>
                     <input v-model.number="openCashForm.opening_float" type="number" min="0" class="form-control" required />
                 </div>
 
@@ -701,7 +729,7 @@ function closeFy(id) {
                     </div>
                 </div>
                 <div class="alert alert-light border small mb-3">
-                    {{ isAddingFundsToOpen ? 'Nouveau fond d\'ouverture total' : 'Total fond d\'ouverture' }} :
+                    {{ isAddingFundsToOpen ? 'Nouveau fond d\'ouverture total' : (isReopeningClosed ? 'Nouveau solde de départ (reprise + apport)' : 'Total fond d\'ouverture') }} :
                     <strong>{{ fmt((openCashForm.opening_float || 0) + (openCashForm.added_funds || 0)) }}</strong>
                 </div>
                 <div class="mb-3">
@@ -711,7 +739,7 @@ function closeFy(id) {
                 <div class="d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
                     <button type="submit" class="btn btn-primary px-4" :disabled="openCashForm.processing">
-                        {{ isAddingFundsToOpen ? 'Ajouter l\'apport' : 'Ouvrir la caisse' }}
+                        {{ isAddingFundsToOpen ? 'Ajouter l\'apport' : (isReopeningClosed ? 'Rouvrir la caisse' : 'Ouvrir la caisse') }}
                     </button>
                 </div>
             </form>

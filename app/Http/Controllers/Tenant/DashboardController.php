@@ -30,10 +30,18 @@ class DashboardController extends Controller
         $tenant = $tenantContext->getTenant();
         $tenantType = $tenant?->type ?? 'garage';
 
-        $monthRevenue = (int) Payment::where('status', Payment::STATUS_SUCCESS)
+        $monthBilled = (int) Invoice::where('type', Invoice::TYPE_INVOICE)
+            ->where('status', '!=', Invoice::STATUS_CANCELLED)
+            ->whereYear('issued_at', now()->year)
+            ->whereMonth('issued_at', now()->month)
+            ->sum('total_ttc');
+
+        $monthCollected = (int) Payment::where('status', Payment::STATUS_SUCCESS)
             ->whereYear('paid_at', now()->year)
             ->whereMonth('paid_at', now()->month)
             ->sum('amount');
+
+        $monthRevenue = max($monthBilled, $monthCollected);
 
         $unpaidTotal = (int) Invoice::whereIn('status', [Invoice::STATUS_ISSUED, Invoice::STATUS_PARTIAL])
             ->get()
@@ -43,11 +51,15 @@ class DashboardController extends Controller
             RepairOrder::STATUS_COMPLETED,
             RepairOrder::STATUS_DELIVERED,
             'cloture',
-        ])->count();
+        ])
+            ->whereDoesntHave('invoices', function ($q) {
+                $q->where('type', Invoice::TYPE_INVOICE)->where('status', '!=', Invoice::STATUS_CANCELLED);
+            })
+            ->count();
 
         $closedUnbilledCount = RepairOrder::whereIn('status', ['cloture', RepairOrder::STATUS_COMPLETED])
             ->whereDoesntHave('invoices', function ($q) {
-                $q->where('type', '!=', 'avoir')->where('status', '!=', 'annule');
+                $q->where('type', '!=', Invoice::TYPE_CREDIT_NOTE)->where('status', '!=', Invoice::STATUS_CANCELLED);
             })
             ->count();
 
@@ -62,14 +74,19 @@ class DashboardController extends Controller
         $revenueSeries = [];
         for ($i = 5; $i >= 0; $i--) {
             $date = now()->subMonths($i);
-            $amount = (int) Payment::where('status', Payment::STATUS_SUCCESS)
+            $billedM = (int) Invoice::where('type', Invoice::TYPE_INVOICE)
+                ->where('status', '!=', Invoice::STATUS_CANCELLED)
+                ->whereYear('issued_at', $date->year)
+                ->whereMonth('issued_at', $date->month)
+                ->sum('total_ttc');
+            $paidM = (int) Payment::where('status', Payment::STATUS_SUCCESS)
                 ->whereYear('paid_at', $date->year)
                 ->whereMonth('paid_at', $date->month)
                 ->sum('amount');
 
             $revenueSeries[] = [
                 'label' => ucfirst($date->translatedFormat('M Y')),
-                'amount' => $amount,
+                'amount' => max($billedM, $paidM),
             ];
         }
 
@@ -243,6 +260,7 @@ class DashboardController extends Controller
             ],
             'kpis' => [
                 'monthRevenue' => $canViewFinancials ? $monthRevenue : null,
+                'monthCollected' => $canViewFinancials ? $monthCollected : null,
                 'unpaidTotal' => $canViewFinancials ? $unpaidTotal : null,
                 'activeOrdersCount' => $activeOrdersCount,
                 'closedUnbilledCount' => $closedUnbilledCount,

@@ -18,8 +18,10 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -49,15 +51,20 @@ class InvoiceController extends Controller
             ->where('due_at', '<', now()->startOfDay())
             ->count();
 
+        $tenant = $tenantContext->getTenant();
+
         return Inertia::render('Tenant/Invoices/Index', [
             'invoices' => $invoices,
             'overdueCount' => $overdueCount,
+            'defaultVatRate' => (float) ($tenant?->vat_rate ?? 19.25),
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'customers' => Customer::orderBy('name')->get(['id', 'name', 'billing_code']),
             'repairOrders' => RepairOrder::with([
                 'customer',
+                'ownerCustomer:id,name',
+                'agency:id,name,code',
                 'vehicle',
-                'stockMovements' => fn ($q) => $q->where('type', 'sortie_or')->with('part:id,name,category,selling_price'),
+                'stockMovements' => fn ($q) => $q->where('type', 'sortie_or')->with('part:id,sku,name,category,selling_price'),
             ])->whereNotIn('status', [RepairOrder::STATUS_DELIVERED])->orderByDesc('id')->get(),
         ]);
     }
@@ -74,13 +81,16 @@ class InvoiceController extends Controller
         $validated = $request->validate([
             'type' => ['nullable', Rule::in([Invoice::TYPE_INVOICE, Invoice::TYPE_PROFORMA])],
             'label' => ['nullable', 'string', 'max:2000'],
+            'issued_date' => ['nullable', 'date'],
+            'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'owner_name' => ['nullable', 'string', 'max:150'],
             'billing_code' => ['nullable', 'string', 'max:40'],
             'payer_customer_id' => ['nullable', 'integer', Rule::exists('customers', 'id')->where('tenant_id', $tenantContext->id())],
             'deposit_deducted' => ['nullable', 'integer', 'min:0'],
             'discount_amount' => ['nullable', 'integer', 'min:0'],
             'is_deferred_monthly' => ['nullable', 'boolean'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance', 'petite_fourniture'])],
+            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance', 'achat_sur_place', 'petite_fourniture'])],
             'items.*.description' => ['required', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['required', 'integer', 'min:0'],
@@ -118,7 +128,10 @@ class InvoiceController extends Controller
 
             $discount = (int) ($validated['discount_amount'] ?? 0);
             $netHt = max(0, $subtotal - $discount);
-            $vat = (int) round(($netHt * (float) $tenant->vat_rate) / 100);
+            $appliedVatRate = array_key_exists('vat_rate', $validated) && $validated['vat_rate'] !== null
+                ? round((float) $validated['vat_rate'], 2)
+                : ($repairOrder->vat_rate !== null ? (float) $repairOrder->vat_rate : (float) $tenant->vat_rate);
+            $vat = (int) round(($netHt * $appliedVatRate) / 100);
             $totalTtc = $netHt + $vat;
 
             $depositDeducted = (int) ($validated['deposit_deducted'] ?? 0);
@@ -130,27 +143,38 @@ class InvoiceController extends Controller
                 $depositDeducted = min($totalTtc, $roAdvances);
             }
 
+            $issuedAt = ! empty($validated['issued_date'])
+                ? Carbon::parse($validated['issued_date'])->setTimeFrom(now())
+                : now();
+
+            $ownerPayload = [];
+            if (Schema::hasColumn('invoices', 'owner_name')) {
+                $ownerName = trim((string) ($validated['owner_name'] ?? $repairOrder->owner_name ?? $repairOrder->ownerCustomer?->name ?? ''));
+                $ownerPayload['owner_name'] = $ownerName !== '' ? $ownerName : null;
+            }
+
             $invoice = Invoice::create([
                 'tenant_id' => $tenant->id,
                 'agency_id' => $repairOrder->agency_id,
                 'customer_id' => $billedCustomerId,
                 'billing_code' => $appliedBillingCode,
+                ...$ownerPayload,
                 'vehicle_id' => $repairOrder->vehicle_id,
                 'repair_order_id' => $repairOrder->id,
                 'invoice_number' => $sequences->nextInvoiceNumber($tenant->id, $type),
-                'label' => $validated['label'] ?? $repairOrder->customer_complaint,
+                'label' => $validated['label'] ?? $repairOrder->work_description ?? $repairOrder->customer_complaint,
                 'type' => $type,
                 'status' => Invoice::STATUS_ISSUED,
                 'is_deferred_monthly' => (bool) ($validated['is_deferred_monthly'] ?? false),
-                'vat_rate' => $tenant->vat_rate,
+                'vat_rate' => $appliedVatRate,
                 'subtotal_ht' => $subtotal,
                 'discount_amount' => $discount,
                 'vat_amount' => $vat,
                 'deposit_deducted' => $depositDeducted,
                 'total_ttc' => $totalTtc,
                 'paid_amount' => 0,
-                'issued_at' => now(),
-                'due_at' => now()->addDays(30),
+                'issued_at' => $issuedAt,
+                'due_at' => $issuedAt->copy()->addDays(30),
             ]);
 
             foreach ($validated['items'] as $item) {
@@ -165,8 +189,11 @@ class InvoiceController extends Controller
                 ]);
             }
 
-            if ($type === Invoice::TYPE_INVOICE && $repairOrder->status === RepairOrder::STATUS_CLOSED) {
-                $repairOrder->update(['status' => RepairOrder::STATUS_DELIVERED]);
+            if ($type === Invoice::TYPE_INVOICE && ! in_array($repairOrder->status, [RepairOrder::STATUS_DELIVERED, RepairOrder::STATUS_COMPLETED], true)) {
+                $repairOrder->update([
+                    'status' => RepairOrder::STATUS_DELIVERED,
+                    'closed_at' => $repairOrder->closed_at ?? now(),
+                ]);
             }
 
             return $invoice;
@@ -239,7 +266,7 @@ class InvoiceController extends Controller
     {
         $this->authorize('view', $invoice);
 
-        $invoice->load(['customer', 'vehicle', 'agency', 'items']);
+        $invoice->load(['customer', 'vehicle', 'agency', 'items', 'repairOrder.ownerCustomer']);
 
         $pdf = Pdf::loadView('pdf.invoice', [
             'invoice' => $invoice,

@@ -97,10 +97,14 @@ class RepairOrderController extends Controller
         ]);
 
         $tenant = $tenantContext->getTenant();
+        $effectiveVatRate = $repairOrder->vat_rate !== null
+            ? (float) $repairOrder->vat_rate
+            : (float) ($tenant?->vat_rate ?? 0);
 
         return Inertia::render('Tenant/RepairOrders/Show', [
             'repairOrder' => $repairOrder,
-            'vatRate' => (float) ($tenant?->vat_rate ?? 0),
+            'vatRate' => $effectiveVatRate,
+            'defaultTenantVatRate' => (float) ($tenant?->vat_rate ?? 0),
             'parts' => Part::where('quantity_on_hand', '>', 0)
                 ->orderBy('name')
                 ->get(['id', 'sku', 'name', 'category', 'selling_price', 'quantity_on_hand']),
@@ -123,10 +127,14 @@ class RepairOrderController extends Controller
         ]);
 
         $tenant = $tenantContext->getTenant();
+        $effectiveVatRate = $repairOrder->vat_rate !== null
+            ? (float) $repairOrder->vat_rate
+            : (float) ($tenant?->vat_rate ?? 0);
+
         $pdf = Pdf::loadView('pdf.repair_order', [
             'order' => $repairOrder,
             'tenant' => $tenant,
-            'vatRate' => (float) ($tenant?->vat_rate ?? 0),
+            'vatRate' => $effectiveVatRate,
         ]);
 
         return $pdf->stream("OR-{$repairOrder->order_number}.pdf");
@@ -304,6 +312,9 @@ class RepairOrderController extends Controller
             }
             if (Schema::hasColumn('repair_orders', 'work_description')) {
                 $extraPayload['work_description'] = trim((string) ($data['work_description'] ?? '')) ?: null;
+            }
+            if (array_key_exists('vat_rate', $data) && $data['vat_rate'] !== null && Schema::hasColumn('repair_orders', 'vat_rate')) {
+                $extraPayload['vat_rate'] = round((float) $data['vat_rate'], 2);
             }
 
             $order = RepairOrder::create([
@@ -511,6 +522,83 @@ class RepairOrderController extends Controller
         return back()->with('success', 'Ligne TST retirée.');
     }
 
+    public function addAstLine(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours avant de modifier les achats sur place (AST).');
+        }
+
+        $validated = $request->validate([
+            'description' => ['required', 'string', 'max:255'],
+            'quantity' => ['required', 'integer', 'min:1'],
+            'unit_price' => ['required', 'integer', 'min:0'],
+        ]);
+
+        DB::transaction(function () use ($repairOrder, $validated, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            $astLines = is_array($locked->ast_lines) ? $locked->ast_lines : [];
+            $qty = (int) $validated['quantity'];
+            $unitPrice = (int) $validated['unit_price'];
+            $astLines[] = [
+                'description' => trim($validated['description']),
+                'quantity' => $qty,
+                'unit_price' => $unitPrice,
+                'total_price' => $qty * $unitPrice,
+            ];
+
+            $this->recalculateOrderTotals($locked, null, null, $tenantContext, $astLines);
+        });
+
+        return back()->with('success', 'Achat sur place (AST) ajouté à l\'OR.');
+    }
+
+    public function removeAstLine(RepairOrder $repairOrder, int $index, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours avant de modifier les AST.');
+        }
+
+        DB::transaction(function () use ($repairOrder, $index, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            $astLines = is_array($locked->ast_lines) ? array_values($locked->ast_lines) : [];
+            if (array_key_exists($index, $astLines)) {
+                array_splice($astLines, $index, 1);
+            }
+
+            $this->recalculateOrderTotals($locked, null, null, $tenantContext, $astLines);
+        });
+
+        return back()->with('success', 'Ligne AST retirée.');
+    }
+
+    public function updateVatRate(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
+    {
+        $this->authorize('update', $repairOrder);
+
+        if ($this->isOrderLocked($repairOrder)) {
+            return back()->with('error', 'Cet OR est clôturé ou déjà facturé. Remettez-le en cours pour modifier la TVA.');
+        }
+
+        $validated = $request->validate([
+            'vat_rate' => ['required', 'numeric', 'min:0', 'max:100'],
+        ]);
+
+        DB::transaction(function () use ($repairOrder, $validated, $tenantContext): void {
+            $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            if (Schema::hasColumn('repair_orders', 'vat_rate')) {
+                $locked->vat_rate = round((float) $validated['vat_rate'], 2);
+                $locked->save();
+            }
+            $this->recalculateOrderTotals($locked, null, null, $tenantContext);
+        });
+
+        return back()->with('success', 'Taux de TVA mis à jour.');
+    }
+
     public function closeOrder(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
     {
         $this->authorize('update', $repairOrder);
@@ -519,8 +607,22 @@ class RepairOrderController extends Controller
             return back()->with('error', 'Cet OR est déjà facturé.');
         }
 
-        DB::transaction(function () use ($repairOrder, $request, $tenantContext): void {
+        $validated = $request->validate([
+            'work_description' => ['nullable', 'string', 'max:5000'],
+            'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+        ]);
+
+        DB::transaction(function () use ($repairOrder, $request, $validated, $tenantContext): void {
             $locked = RepairOrder::where('id', $repairOrder->id)->lockForUpdate()->firstOrFail();
+            if ($request->has('work_description') && Schema::hasColumn('repair_orders', 'work_description')) {
+                $workDesc = trim((string) ($validated['work_description'] ?? ''));
+                if ($workDesc !== '') {
+                    $locked->work_description = $workDesc;
+                }
+            }
+            if ($request->has('vat_rate') && $validated['vat_rate'] !== null && Schema::hasColumn('repair_orders', 'vat_rate')) {
+                $locked->vat_rate = round((float) $validated['vat_rate'], 2);
+            }
             $this->recalculateOrderTotals($locked, null, null, $tenantContext);
             $locked->update([
                 'status' => RepairOrder::STATUS_CLOSED,
@@ -531,7 +633,7 @@ class RepairOrderController extends Controller
 
         AuditLog::record('repair_order.closed', subject: $repairOrder, actor: $request->user('web'), tenantId: $tenantContext->id(), request: $request);
 
-        return back()->with('success', "OR {$repairOrder->order_number} clôturé. Vous pouvez prévisualiser la facture ou le facturer.");
+        return back()->with('success', "OR {$repairOrder->order_number} clôturé. Vous pouvez contrôler l'aperçu ou l'imprimer.");
     }
 
     public function reopenOrder(Request $request, RepairOrder $repairOrder, TenantContext $tenantContext): RedirectResponse
@@ -624,11 +726,18 @@ class RepairOrderController extends Controller
     /**
      * @param  array<int, array<string, mixed>>|null  $laborLines
      * @param  array<int, array<string, mixed>>|null  $tstLines
+     * @param  array<int, array<string, mixed>>|null  $astLines
      */
-    private function recalculateOrderTotals(RepairOrder $order, ?array $laborLines, ?array $tstLines, TenantContext $tenantContext): void
-    {
+    private function recalculateOrderTotals(
+        RepairOrder $order,
+        ?array $laborLines,
+        ?array $tstLines,
+        TenantContext $tenantContext,
+        ?array $astLines = null
+    ): void {
         $finalLaborLines = $laborLines ?? (is_array($order->labor_lines) ? $order->labor_lines : []);
         $finalTstLines = $tstLines ?? (is_array($order->tst_lines) ? $order->tst_lines : []);
+        $finalAstLines = $astLines ?? (is_array($order->ast_lines) ? $order->ast_lines : []);
 
         $partsTotal = (int) $order->stockMovements()
             ->where('type', 'sortie_or')
@@ -646,19 +755,31 @@ class RepairOrderController extends Controller
             fn ($line) => (int) ($line['amount'] ?? 0)
         );
 
-        $subtotal = $partsTotal + $laborTotal + $petiteFourniture + $tstTotal;
+        $astTotal = (int) collect($finalAstLines)->sum(
+            fn ($line) => (int) ($line['quantity'] ?? 1) * (int) ($line['unit_price'] ?? 0)
+        );
+
+        $subtotal = $partsTotal + $laborTotal + $petiteFourniture + $tstTotal + $astTotal;
         $discount = (int) ($order->discount_amount ?? 0);
         $netHt = max(0, $subtotal - $discount);
-        $vatRate = (float) ($tenantContext->getTenant()?->vat_rate ?? 0);
+        $vatRate = ($order->vat_rate !== null)
+            ? (float) $order->vat_rate
+            : (float) ($tenantContext->getTenant()?->vat_rate ?? 0);
         $vat = (int) round(($netHt * $vatRate) / 100);
 
-        $order->update([
+        $updatePayload = [
             'labor_lines' => $finalLaborLines,
             'tst_lines' => $finalTstLines,
             'petite_fourniture_amount' => $petiteFourniture,
             'subtotal_ht' => $subtotal,
             'vat_amount' => $vat,
             'total_ttc' => $netHt + $vat,
-        ]);
+        ];
+
+        if (Schema::hasColumn('repair_orders', 'ast_lines')) {
+            $updatePayload['ast_lines'] = $finalAstLines;
+        }
+
+        $order->update($updatePayload);
     }
 }

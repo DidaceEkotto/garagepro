@@ -20,6 +20,7 @@ class CashRegisterClosure extends Model
         'closed_by',
         'closure_date',
         'status',
+        'reopen_count',
         'opened_at',
         'closed_at',
         'opening_float',
@@ -35,6 +36,7 @@ class CashRegisterClosure extends Model
         'cash_discrepancy',
         'total_amount',
         'notes',
+        'vacation_history',
     ];
 
     protected function casts(): array
@@ -43,6 +45,7 @@ class CashRegisterClosure extends Model
             'closure_date' => 'date',
             'opened_at' => 'datetime',
             'closed_at' => 'datetime',
+            'reopen_count' => 'integer',
             'opening_float' => 'integer',
             'added_funds' => 'integer',
             'cash_total' => 'integer',
@@ -54,6 +57,7 @@ class CashRegisterClosure extends Model
             'counted_cash' => 'integer',
             'cash_discrepancy' => 'integer',
             'total_amount' => 'integer',
+            'vacation_history' => 'array',
         ];
     }
 

@@ -30,6 +30,7 @@ class StoreRepairOrderRequest extends FormRequest
             'priority' => ['nullable', Rule::in(['normale', 'urgente'])],
             'customer_complaint' => ['nullable', 'string', 'max:3000'],
             'work_description' => ['nullable', 'string', 'max:5000'],
+            'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'opened_at' => ['nullable', 'date'],
             'vehicle_brand' => ['nullable', 'string', 'max:80'],
             'vehicle_vin' => ['nullable', 'string', 'max:60'],

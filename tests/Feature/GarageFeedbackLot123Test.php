@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Agency;
+use App\Models\CashRegisterClosure;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Part;
+use App\Models\Payment;
 use App\Models\PurchaseOrder;
 use App\Models\Quote;
 use App\Models\RepairOrder;
@@ -865,5 +867,277 @@ class GarageFeedbackLot123Test extends TestCase
             ->get("/ordres-reparation/{$ro->id}/pdf")
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf');
+    }
+
+    public function test_dashboard_billed_ca_kpi_and_active_orders_excludes_invoiced_orders(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Zénith Assurances',
+            'phone' => '699111222',
+        ]);
+
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'order_number' => 'OR-DASH-001',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+        ]);
+
+        // Advance payment of 200,000 FCFA
+        Payment::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'payable_type' => RepairOrder::class,
+            'payable_id' => $ro->id,
+            'reference_code' => $ro->order_number,
+            'idempotency_key' => 'idem-dash-1',
+            'provider' => 'manual',
+            'payment_method' => 'especes',
+            'amount' => 200000,
+            'currency' => 'XAF',
+            'status' => Payment::STATUS_SUCCESS,
+            'paid_at' => now(),
+        ]);
+
+        // Invoiced for 1,425,038 FCFA on the OR
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/facturer", [
+                'type' => Invoice::TYPE_INVOICE,
+                'vat_rate' => 0,
+                'items' => [
+                    ['type' => 'main_oeuvre', 'description' => 'Remise en état', 'quantity' => 1, 'unit_price' => 1425038],
+                ],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(RepairOrder::STATUS_DELIVERED, $ro->fresh()->status);
+
+        $this->actingAs($owner, 'web')
+            ->get('/tableau-de-bord')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('kpis.monthRevenue', 1425038)
+                ->where('kpis.monthCollected', 200000)
+                ->where('kpis.activeOrdersCount', 0)
+            );
+    }
+
+    public function test_or_ast_lines_manual_zero_vat_auto_save_work_description_on_close_and_invoice(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Client Sans TVA',
+            'phone' => '699334455',
+        ]);
+
+        $ro = RepairOrder::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'customer_id' => $customer->id,
+            'order_number' => 'OR-AST-001',
+            'status' => RepairOrder::STATUS_IN_PROGRESS,
+            'customer_complaint' => 'Plainte initiale',
+        ]);
+
+        // Set manual VAT to 0% (override tenant 19.25%)
+        $this->actingAs($owner, 'web')
+            ->patch("/ordres-reparation/{$ro->id}/tva", ['vat_rate' => 0])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        // Add AST line (Achat Sur Place: 2 * 15000 = 30000)
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/ast", [
+                'description' => 'Ingrédients peinture (forfait)',
+                'quantity' => 2,
+                'unit_price' => 15000,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $fresh = $ro->fresh();
+        $this->assertCount(1, $fresh->ast_lines);
+        $this->assertSame(30000, (int) $fresh->subtotal_ht);
+        $this->assertSame(0, (int) $fresh->vat_amount);
+        $this->assertSame(30000, (int) $fresh->total_ttc);
+
+        // Close OR passing unsaved work_description directly
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/cloturer", [
+                'work_description' => 'Peinture pare-chocs + vernis',
+                'vat_rate' => 0,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $closedRo = $ro->fresh();
+        $this->assertSame(RepairOrder::STATUS_CLOSED, $closedRo->status);
+        $this->assertSame('Peinture pare-chocs + vernis', $closedRo->work_description);
+
+        // Invoice inherits 0% VAT, AST line, and work_description
+        $this->actingAs($owner, 'web')
+            ->post("/ordres-reparation/{$ro->id}/facturer", [
+                'type' => Invoice::TYPE_INVOICE,
+                'vat_rate' => 0,
+                'items' => [
+                    ['type' => 'achat_sur_place', 'description' => 'Ingrédients peinture (forfait)', 'quantity' => 2, 'unit_price' => 15000],
+                ],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $invoice = Invoice::where('repair_order_id', $ro->id)->latest('id')->firstOrFail();
+        $this->assertSame(0.0, (float) $invoice->vat_rate);
+        $this->assertSame(0, (int) $invoice->vat_amount);
+        $this->assertSame(30000, (int) $invoice->total_ttc);
+        $this->assertSame('Peinture pare-chocs + vernis', $invoice->label);
+    }
+
+    public function test_quote_supports_manual_zero_vat_ast_type_and_distinct_owner(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'name' => 'Zénith Assurances',
+            'phone' => '699556677',
+        ]);
+
+        $vehicle = Vehicle::create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'license_plate' => 'LT-101-QT',
+            'brand' => 'Toyota',
+            'model' => 'Prado',
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->post('/devis', [
+                'agency_id' => $agency->id,
+                'customer_id' => $customer->id,
+                'owner_name' => 'Camtel',
+                'vehicle_id' => $vehicle->id,
+                'vat_rate' => 0,
+                'label' => 'Remise en état carrosserie',
+                'items' => [
+                    [
+                        'type' => 'achat_sur_place',
+                        'availability_status' => 'D',
+                        'description' => 'Peinture métallisée complète',
+                        'quantity' => 1,
+                        'unit_price' => 120000,
+                    ],
+                ],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $quote = Quote::where('tenant_id', $tenant->id)->latest('id')->firstOrFail();
+        $this->assertSame('Camtel', $quote->owner_name);
+        $this->assertSame(120000, (int) $quote->subtotal_ht);
+        $this->assertSame(0, (int) $quote->vat_amount);
+        $this->assertSame(120000, (int) $quote->total_ttc);
+    }
+
+    public function test_cash_register_supports_two_vacations_per_day_and_preserves_history(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+        $today = now()->toDateString();
+
+        // 1. Morning opening (7h30) with 100,000 FCFA
+        $this->actingAs($owner, 'web')
+            ->post('/caisse/ouvrir', [
+                'agency_id' => $agency->id,
+                'closure_date' => $today,
+                'opening_float' => 100000,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        // 2. Noon closure (12h00)
+        $this->actingAs($owner, 'web')
+            ->post('/caisse/cloture', [
+                'agency_id' => $agency->id,
+                'closure_date' => $today,
+                'counted_cash' => 100000,
+            ])
+            ->assertRedirect();
+
+        // 3. Reopen without flag is blocked; reopen with reopen=true succeeds
+        $this->actingAs($owner, 'web')
+            ->post('/caisse/ouvrir', [
+                'agency_id' => $agency->id,
+                'closure_date' => $today,
+                'opening_float' => 100000,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->actingAs($owner, 'web')
+            ->post('/caisse/ouvrir', [
+                'agency_id' => $agency->id,
+                'closure_date' => $today,
+                'opening_float' => 100000,
+                'added_funds' => 25000,
+                'added_funds_origin' => 'Apport après-midi',
+                'reopen' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $closure = CashRegisterClosure::where('agency_id', $agency->id)->whereDate('closure_date', $today)->firstOrFail();
+        $this->assertSame(CashRegisterClosure::STATUS_OPEN, $closure->status);
+        $this->assertSame(1, (int) $closure->reopen_count);
+        $this->assertCount(1, $closure->vacation_history);
+        $this->assertSame(125000, (int) $closure->opening_float);
+
+        // 4. Evening closure (17h00)
+        $this->actingAs($owner, 'web')
+            ->post('/caisse/cloture', [
+                'agency_id' => $agency->id,
+                'closure_date' => $today,
+                'counted_cash' => 125000,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(CashRegisterClosure::STATUS_CLOSED, $closure->fresh()->status);
+    }
+
+    public function test_stock_index_exposes_full_catalog_for_instant_price_and_availability_lookup(): void
+    {
+        [$tenant, $agency, $owner] = $this->createTenantAndOwner();
+
+        Part::create([
+            'tenant_id' => $tenant->id,
+            'agency_id' => $agency->id,
+            'sku' => 'REF-FILTRE-77',
+            'name' => 'Filtre à huile Toyota',
+            'category' => 'piece',
+            'condition' => 'neuve',
+            'quantity_on_hand' => 12,
+            'min_threshold' => 2,
+            'purchase_price' => 4000,
+            'selling_price' => 7500,
+        ]);
+
+        $this->actingAs($owner, 'web')
+            ->get('/stock')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Tenant/Inventory/Index')
+                ->has('catalogParts', 1)
+                ->where('catalogParts.0.sku', 'REF-FILTRE-77')
+                ->where('catalogParts.0.selling_price', 7500)
+                ->where('catalogParts.0.quantity_on_hand', 12)
+            );
     }
 }

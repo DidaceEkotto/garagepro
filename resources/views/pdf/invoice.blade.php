@@ -33,11 +33,13 @@
         $typeOrder = [
             'piece' => 1,
             'consommable' => 2,
-            'sous_traitance' => 3,
-            'main_oeuvre' => 4,
-            'petite_fourniture' => 5,
+            'achat_sur_place' => 3,
+            'sous_traitance' => 4,
+            'main_oeuvre' => 5,
+            'petite_fourniture' => 6,
         ];
         $sortedItems = $invoice->items->sortBy(fn ($item) => $typeOrder[$item->type] ?? 9)->values();
+        $ownerDisplay = $invoice->owner_name ?: ($invoice->repairOrder?->owner_name ?: $invoice->repairOrder?->ownerCustomer?->name);
         $advance = (int) $invoice->deposit_deducted + (int) $invoice->paid_amount;
         $reliquat = $invoice->balanceDue();
         $docLabel = match ($invoice->type) {
@@ -72,6 +74,10 @@
                 @if($invoice->billing_code)
                     <div class="meta-row"><span class="meta-label">CODE FACTURATION :</span> {{ $invoice->billing_code }}</div>
                 @endif
+                @if($ownerDisplay)
+                    <div class="meta-row"><span class="meta-label">PROPRIÉTAIRE :</span> {{ $ownerDisplay }}</div>
+                @endif
+                <div class="meta-row"><span class="meta-label">DATE :</span> {{ $invoice->issued_at?->format('d/m/Y') ?? now()->format('d/m/Y') }}</div>
                 <div class="meta-row"><span class="meta-label">N° Tél :</span> {{ $invoice->customer?->whatsapp_phone ?: ($invoice->customer?->phone ?? '—') }}</div>
                 <div class="meta-row"><span class="meta-label">KILOMÉTRAGE :</span> {{ $invoice->vehicle?->mileage ? number_format($invoice->vehicle->mileage, 0, ',', ' ').' km' : '—' }}</div>
             </td>

@@ -71,6 +71,9 @@ class InventoryController extends Controller
 
         return Inertia::render('Tenant/Inventory/Index', [
             'parts' => $parts,
+            'catalogParts' => Part::with('agency:id,name')
+                ->orderBy('name')
+                ->get(['id', 'agency_id', 'sku', 'name', 'category', 'condition', 'location', 'quantity_on_hand', 'min_threshold', 'selling_price']),
             'lowStockCount' => $lowStockCount,
             'lowStockRestockSuggestions' => $lowStockRestockSuggestions,
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),

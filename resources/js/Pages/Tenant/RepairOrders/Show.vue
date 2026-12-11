@@ -5,11 +5,12 @@ import TenantLayout from '@/Layouts/TenantLayout.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { usePersistentTab } from '@/composables/usePersistentTab';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps({
     repairOrder: { type: Object, required: true },
     vatRate: { type: Number, default: 0 },
+    defaultTenantVatRate: { type: Number, default: 19.25 },
     parts: { type: Array, default: () => [] },
     mechanics: { type: Array, default: () => [] },
 });
@@ -17,6 +18,24 @@ const props = defineProps({
 const { askConfirm } = useConfirm();
 const activeTab = usePersistentTab('tab', 'parts_labor', ['parts_labor', 'diagnostic', 'task']);
 const showAddPartPanel = ref(false);
+const localVatRate = ref(Number(props.vatRate ?? 0));
+
+watch(
+    () => props.vatRate,
+    (v) => {
+        localVatRate.value = Number(v ?? 0);
+    }
+);
+
+function saveVatRate(rateOverride = null) {
+    if (isOrderLocked.value) return;
+    if (rateOverride !== null) {
+        localVatRate.value = Number(rateOverride);
+    }
+    const val = Math.max(0, Math.min(100, Number(localVatRate.value || 0)));
+    localVatRate.value = val;
+    router.patch(`/ordres-reparation/${props.repairOrder.id}/tva`, { vat_rate: val }, { preserveScroll: true });
+}
 
 const activeInvoice = computed(() =>
     (props.repairOrder?.invoices ?? []).find((i) => i.type === 'facture' && i.status !== 'annulee') ?? null
@@ -40,11 +59,17 @@ const pfAmount = computed(() => Math.round(laborTotal.value * 0.1));
 const tstTotal = computed(() =>
     (props.repairOrder?.tst_lines ?? []).reduce((acc, t) => acc + Number(t.amount || 0), 0)
 );
+const astTotal = computed(() =>
+    (props.repairOrder?.ast_lines ?? []).reduce(
+        (acc, a) => acc + Math.max(1, Number(a.quantity || 1)) * Number(a.unit_price || 0),
+        0
+    )
+);
 const previewTotals = computed(() => {
-    const ht = partsTotal.value + tstTotal.value + laborTotal.value + pfAmount.value;
+    const ht = partsTotal.value + tstTotal.value + astTotal.value + laborTotal.value + pfAmount.value;
     const discount = Number(props.repairOrder?.discount_amount || 0);
     const netHt = Math.max(0, ht - discount);
-    const vat = Math.round((netHt * Number(props.vatRate || 0)) / 100);
+    const vat = Math.round((netHt * Number(localVatRate.value || 0)) / 100);
     return { ht, discount, netHt, vat, ttc: netHt + vat };
 });
 
@@ -112,6 +137,28 @@ function removeTstLine(index) {
     });
 }
 
+const astForm = useForm({
+    description: '',
+    quantity: 1,
+    unit_price: 0,
+});
+
+function submitAstLine() {
+    astForm.post(`/ordres-reparation/${props.repairOrder.id}/ast`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            astForm.reset('description', 'unit_price');
+            astForm.quantity = 1;
+        },
+    });
+}
+
+function removeAstLine(index) {
+    router.delete(`/ordres-reparation/${props.repairOrder.id}/ast/${index}`, {
+        preserveScroll: true,
+    });
+}
+
 const diagForm = useForm({
     action: 'finish',
     fault_codes_text: '',
@@ -151,10 +198,24 @@ const workForm = useForm({
     work_description: props.repairOrder?.work_description ?? '',
 });
 
+watch(
+    () => props.repairOrder?.work_description,
+    (val) => {
+        workForm.work_description = val ?? '';
+    }
+);
+
 function submitWorkDescription() {
     workForm.patch(`/ordres-reparation/${props.repairOrder.id}/libelle-travaux`, {
         preserveScroll: true,
     });
+}
+
+function autoSaveWorkDescriptionOnBlur() {
+    if (isOrderLocked.value) return;
+    if ((workForm.work_description ?? '') !== (props.repairOrder?.work_description ?? '')) {
+        submitWorkDescription();
+    }
 }
 
 function closeOrderAction() {
@@ -163,9 +224,14 @@ function closeOrderAction() {
         message: 'Confirmez-vous la clôture de cet Ordre de Réparation ? L\'aperçu de l\'OR clôturé s\'affichera automatiquement pour contrôle et impression avant facturation.',
         confirmLabel: 'Clôturer l\'OR',
         confirmClass: 'btn-warning',
-        onConfirm: () => router.post(`/ordres-reparation/${props.repairOrder.id}/cloturer`, {}, {
+        onConfirm: () => router.post(`/ordres-reparation/${props.repairOrder.id}/cloturer`, {
+            work_description: workForm.work_description,
+            vat_rate: localVatRate.value,
+        }, {
             preserveScroll: true,
-            onSuccess: () => openPreviewModal(),
+            onSuccess: () => {
+                setTimeout(() => openPreviewModal(), 320);
+            },
         }),
     });
 }
@@ -173,7 +239,7 @@ function closeOrderAction() {
 function reopenOrderAction() {
     askConfirm({
         title: `Remettre en cours (${props.repairOrder.order_number})`,
-        message: 'Voulez-vous rouvrir cet OR pour corriger des pièces, la main-d\'œuvre ou les TST ?',
+        message: 'Voulez-vous rouvrir cet OR pour corriger des pièces, la main-d\'œuvre, les AST ou les TST ?',
         confirmLabel: 'Remettre en cours',
         confirmClass: 'btn-primary',
         onConfirm: () => router.post(`/ordres-reparation/${props.repairOrder.id}/reouvrir`, {}, { preserveScroll: true }),
@@ -181,6 +247,11 @@ function reopenOrderAction() {
 }
 
 function openPreviewModal() {
+    if (!isOrderLocked.value && (workForm.work_description ?? '') !== (props.repairOrder?.work_description ?? '')) {
+        workForm.patch(`/ordres-reparation/${props.repairOrder.id}/libelle-travaux`, {
+            preserveScroll: true,
+        });
+    }
     nextTick(() => {
         window.bootstrap?.Modal.getOrCreateInstance(document.getElementById('modalShowInvoicePreview'))?.show();
     });
@@ -256,8 +327,10 @@ function openPreviewModal() {
                         rows="3"
                         class="form-control form-control-sm mb-2"
                         placeholder="Ex: Remplacement du pare-chocs avant et de la calandre, remise en état aile droite, préparation et mise en peinture..."
+                        @blur="autoSaveWorkDescriptionOnBlur"
                     ></textarea>
-                    <div class="d-flex justify-content-end">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <span class="text-muted" style="font-size: 0.74rem;">Enregistré automatiquement à la saisie ou lors de la clôture.</span>
                         <button type="submit" class="btn btn-primary btn-sm" :disabled="workForm.processing">
                             <i class="bi bi-save me-1"></i>Enregistrer le libellé des travaux
                         </button>
@@ -282,8 +355,26 @@ function openPreviewModal() {
                         Tâches
                     </button>
                 </div>
-                <div class="fw-bold text-primary small">
-                    Total TTC estimé : {{ fmtMoney(previewTotals.ttc) }}
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div v-if="!isOrderLocked" class="d-flex align-items-center gap-1 small">
+                        <span class="text-muted">TVA (%) :</span>
+                        <input
+                            v-model.number="localVatRate"
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.25"
+                            class="form-control form-control-sm text-end"
+                            style="width: 78px;"
+                        />
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" @click="saveVatRate(0)">0%</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" @click="saveVatRate(defaultTenantVatRate || 19.25)">{{ defaultTenantVatRate || 19.25 }}%</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" @click="saveVatRate()">OK</button>
+                    </div>
+                    <div v-else class="small text-muted">TVA : <strong>{{ localVatRate }}%</strong></div>
+                    <div class="fw-bold text-primary small">
+                        Total TTC estimé : {{ fmtMoney(previewTotals.ttc) }}
+                    </div>
                 </div>
             </div>
 
@@ -480,6 +571,52 @@ function openPreviewModal() {
                             </div>
                         </form>
                     </div>
+
+                    <!-- Section AST : Achats Sur Place -->
+                    <div class="mt-4">
+                        <h2 class="h6 fw-bold mb-2"><i class="bi bi-cart-plus text-primary me-1"></i>AST — Achats Sur Place (Ingrédients / Forfait manuel)</h2>
+                        <div v-if="repairOrder.ast_lines?.length" class="table-responsive border rounded mb-3">
+                            <table class="table table-sm mb-0 align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Libellé de l'achat sur place</th>
+                                        <th class="text-center">Qté</th>
+                                        <th class="text-end">Prix unitaire</th>
+                                        <th class="text-end">Total</th>
+                                        <th class="text-end">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="(ast, aIdx) in repairOrder.ast_lines" :key="`ast-${aIdx}`">
+                                        <td class="fw-semibold">{{ ast.description }}</td>
+                                        <td class="text-center">{{ ast.quantity }}</td>
+                                        <td class="text-end">{{ fmtMoney(ast.unit_price) }}</td>
+                                        <td class="text-end fw-semibold">{{ fmtMoney((ast.quantity || 1) * (ast.unit_price || 0)) }}</td>
+                                        <td class="text-end">
+                                            <button v-if="!isOrderLocked" type="button" class="btn btn-outline-danger btn-sm py-0 px-2" @click="removeAstLine(aIdx)">&times;</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <form v-if="!isOrderLocked" class="row g-2 align-items-end border rounded p-3 bg-light" @submit.prevent="submitAstLine">
+                            <div class="col-md-5">
+                                <label class="form-label small mb-1">Libellé AST (ex: Ingrédients peinture) <span class="text-danger">*</span></label>
+                                <input v-model="astForm.description" type="text" class="form-control form-control-sm" placeholder="Ex: Peinture + vernis + mastic (forfait)" required />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small mb-1">Qté</label>
+                                <input v-model.number="astForm.quantity" type="number" min="1" class="form-control form-control-sm" required />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small mb-1">Prix unitaire (FCFA)</label>
+                                <input v-model.number="astForm.unit_price" type="number" min="0" class="form-control form-control-sm" required />
+                            </div>
+                            <div class="col-md-2">
+                                <button type="submit" class="btn btn-outline-primary btn-sm w-100" :disabled="astForm.processing">+ Ajouter AST</button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
 
                 <div v-else-if="activeTab === 'diagnostic'">
@@ -548,19 +685,23 @@ function openPreviewModal() {
             <div class="border rounded p-3 bg-light mb-3 small">
                 <div class="row g-2">
                     <div class="col-md-6">
-                        <div><strong>DOIT (Client facturé) :</strong> {{ repairOrder.customer?.name }}</div>
-                        <div v-if="repairOrder.owner_name || repairOrder.owner_customer?.name"><strong>Propriétaire du véhicule :</strong> {{ repairOrder.owner_name || repairOrder.owner_customer?.name }}</div>
-                        <div><strong>Tél :</strong> {{ repairOrder.customer?.phone || '—' }}</div>
-                        <div><strong>Agence :</strong> {{ repairOrder.agency?.name }} <span v-if="repairOrder.agency?.code">({{ repairOrder.agency.code }})</span></div>
+                        <div><strong>DOIT :</strong> {{ repairOrder.customer?.name }}</div>
+                        <div v-if="repairOrder.customer?.billing_code"><strong>Code comptable :</strong> {{ repairOrder.customer.billing_code }}</div>
+                        <div v-if="repairOrder.owner_name || repairOrder.owner_customer?.name"><strong>Propriétaire :</strong> {{ repairOrder.owner_name || repairOrder.owner_customer?.name }}</div>
+                        <div><strong>Date :</strong> {{ repairOrder.created_at ? new Date(repairOrder.created_at).toLocaleDateString('fr-FR') : '—' }}</div>
+                        <div><strong>N° Tél :</strong> {{ repairOrder.customer?.whatsapp_phone || repairOrder.customer?.phone || '—' }}</div>
+                        <div><strong>Kilométrage :</strong> {{ repairOrder.vehicle?.mileage ? `${new Intl.NumberFormat('fr-FR').format(repairOrder.vehicle.mileage)} km` : '—' }}</div>
                     </div>
                     <div class="col-md-6">
-                        <div><strong>Désignation / Marque :</strong> {{ repairOrder.vehicle?.brand || '—' }} {{ repairOrder.vehicle?.model || '' }}</div>
-                        <div><strong>Immatriculation :</strong> {{ repairOrder.vehicle?.license_plate || '—' }}</div>
+                        <div><strong>Agence :</strong> {{ repairOrder.agency?.name }} <span v-if="repairOrder.agency?.code">({{ repairOrder.agency.code }})</span></div>
+                        <div><strong>Désignation (Marque) :</strong> {{ repairOrder.vehicle?.brand || '—' }}</div>
+                        <div><strong>Type (Modèle) :</strong> {{ repairOrder.vehicle?.model || '—' }}</div>
                         <div><strong>Châssis (VIN) :</strong> {{ repairOrder.vehicle?.vin || '—' }}</div>
+                        <div><strong>Immatriculation :</strong> {{ repairOrder.vehicle?.license_plate || '—' }}</div>
                     </div>
                 </div>
-                <div v-if="repairOrder.work_description || repairOrder.customer_complaint" class="mt-2 pt-2 border-top" style="white-space: pre-line;">
-                    <strong>LIBELLÉ DES TRAVAUX :</strong> {{ repairOrder.work_description || repairOrder.customer_complaint }}
+                <div v-if="workForm.work_description || repairOrder.work_description || repairOrder.customer_complaint" class="mt-2 pt-2 border-top" style="white-space: pre-line;">
+                    <strong>LIBELLÉ DES TRAVAUX :</strong> {{ workForm.work_description || repairOrder.work_description || repairOrder.customer_complaint }}
                 </div>
             </div>
 
@@ -590,6 +731,13 @@ function openPreviewModal() {
                             <td class="text-end">{{ fmtMoney(tst.amount) }}</td>
                             <td class="text-end fw-semibold">{{ fmtMoney(tst.amount) }}</td>
                         </tr>
+                        <tr v-for="(ast, i) in (repairOrder.ast_lines ?? [])" :key="`pv-a-${i}`">
+                            <td>AST{{ i + 1 }}</td>
+                            <td>{{ ast.description }}</td>
+                            <td class="text-center">{{ ast.quantity }}</td>
+                            <td class="text-end">{{ fmtMoney(ast.unit_price) }}</td>
+                            <td class="text-end fw-semibold">{{ fmtMoney((ast.quantity || 1) * (ast.unit_price || 0)) }}</td>
+                        </tr>
                         <tr v-for="(lab, i) in (repairOrder.labor_lines ?? [])" :key="`pv-l-${i}`">
                             <td>MO{{ i + 1 }}</td>
                             <td>{{ lab.description }}</td>
@@ -610,7 +758,7 @@ function openPreviewModal() {
 
             <div class="text-end small mb-3">
                 <div><strong>MONTANT TOTAL HORS TAXES :</strong> {{ fmtMoney(previewTotals.ht) }}</div>
-                <div><strong>TVA ({{ vatRate }}%) :</strong> {{ fmtMoney(previewTotals.vat) }}</div>
+                <div><strong>TVA ({{ localVatRate }}%) :</strong> {{ fmtMoney(previewTotals.vat) }}</div>
                 <div class="fs-6 fw-bold text-primary mt-1">TOTAL TTC : {{ fmtMoney(previewTotals.ttc) }}</div>
             </div>
 

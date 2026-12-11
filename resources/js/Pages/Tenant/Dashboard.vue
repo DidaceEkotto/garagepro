@@ -363,10 +363,13 @@ const statusColors = [
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="small text-muted">CA du mois</span>
+                            <span class="small text-muted">CA facturé du mois</span>
                             <i class="bi bi-cash-coin text-success fs-5"></i>
                         </div>
                         <div class="h5 fw-bold text-success mb-1">{{ fmt(kpis?.monthRevenue) }}</div>
+                        <div v-if="kpis?.monthCollected !== null && kpis?.monthCollected !== undefined" class="text-muted mb-1" style="font-size: 0.75rem;">
+                            Encaissé : {{ fmt(kpis.monthCollected) }}
+                        </div>
                         <Link href="/rapports#ca-extraction" class="small text-decoration-none fw-semibold">
                             Extraire CA <i class="bi bi-arrow-right"></i>
                         </Link>

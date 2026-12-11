@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 
 const props = defineProps({
     parts: Object,
+    catalogParts: { type: Array, default: () => [] },
     lowStockCount: Number,
     lowStockRestockSuggestions: { type: Array, default: () => [] },
     agencies: Array,
@@ -15,6 +16,16 @@ const props = defineProps({
     repairOrders: Array,
     mechanics: { type: Array, default: () => [] },
     recentMovements: { type: Array, default: () => [] },
+});
+
+const partLookupQuery = ref('');
+const lookupCatalog = computed(() => {
+    const base = props.catalogParts?.length ? props.catalogParts : (props.parts?.data ?? []);
+    const q = String(partLookupQuery.value || '').trim().toLowerCase();
+    if (!q) return base.slice(0, 30);
+    return base
+        .filter((p) => [p.sku, p.name, p.location, p.agency?.name].filter(Boolean).join(' ').toLowerCase().includes(q))
+        .slice(0, 40);
 });
 
 function orderFromMarketplace(productId) {
@@ -185,6 +196,9 @@ function submitMovement() {
                 <a href="/export-excel/stock" class="btn btn-outline-success btn-sm">
                     <i class="bi bi-file-earmark-excel me-1"></i>Exporter Excel
                 </a>
+                <button type="button" class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#modalLookupPartPrice">
+                    <i class="bi bi-search me-1"></i>Consulter prix &amp; dispo
+                </button>
                 <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalAddSupplier">
                     <i class="bi bi-truck me-1"></i>Nouveau fournisseur
                 </button>
@@ -571,6 +585,60 @@ function submitMovement() {
                     <button type="submit" class="btn btn-primary px-4" :disabled="supplierForm.processing">Enregistrer</button>
                 </div>
             </form>
+        </StaticModal>
+
+        <!-- Consultation rapide Prix & Disponibilité (sans N° d'OR) -->
+        <StaticModal id="modalLookupPartPrice" title="Consultation rapide Prix & Disponibilité Magasin" size="modal-lg">
+            <div class="mb-3">
+                <label class="form-label small fw-semibold">Rechercher par référence (SKU) ou désignation</label>
+                <input
+                    v-model="partLookupQuery"
+                    type="search"
+                    class="form-control"
+                    placeholder="Taper une référence SKU ou le nom de la pièce (aucun N° d'OR requis)..."
+                />
+            </div>
+            <div class="table-responsive border rounded" style="max-height: 360px; overflow-y: auto;">
+                <table class="table table-hover table-sm mb-0 align-middle small">
+                    <thead class="table-light sticky-top">
+                        <tr>
+                            <th>Réf. (SKU)</th>
+                            <th>Désignation</th>
+                            <th>Agence / Emplacement</th>
+                            <th class="text-center">Disponibilité</th>
+                            <th class="text-end">Prix de vente</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-if="!lookupCatalog.length">
+                            <td colspan="5" class="text-center text-muted py-4">Aucune pièce correspondante trouvée dans votre stock.</td>
+                        </tr>
+                        <tr v-for="p in lookupCatalog" :key="`lk-${p.id}`">
+                            <td class="fw-bold text-primary">{{ p.sku }}</td>
+                            <td>
+                                <div class="fw-semibold">{{ p.name }}</div>
+                                <div class="text-muted" style="font-size: 0.72rem;">{{ p.condition || 'neuve' }}</div>
+                            </td>
+                            <td class="text-muted">
+                                {{ p.agency?.name || '—' }}
+                                <span v-if="p.location"> · {{ p.location }}</span>
+                            </td>
+                            <td class="text-center">
+                                <span
+                                    class="badge"
+                                    :class="p.quantity_on_hand <= 0 ? 'bg-danger' : (p.quantity_on_hand <= (p.min_threshold || 0) ? 'bg-warning text-dark' : 'bg-success')"
+                                >
+                                    {{ p.quantity_on_hand <= 0 ? 'Rupture (0)' : `En stock : ${p.quantity_on_hand}` }}
+                                </span>
+                            </td>
+                            <td class="text-end fw-bold text-dark">{{ new Intl.NumberFormat('fr-FR').format(p.selling_price || 0) }} FCFA</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-end mt-3">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Fermer</button>
+            </div>
         </StaticModal>
     </TenantLayout>
 </template>

@@ -286,6 +286,7 @@ class PaymentController extends Controller
             'opening_float' => ['required', 'integer', 'min:0'],
             'added_funds' => ['nullable', 'integer', 'min:0'],
             'added_funds_origin' => ['nullable', 'string', 'max:255'],
+            'reopen' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -295,12 +296,61 @@ class PaymentController extends Controller
             ->whereDate('closure_date', $date)
             ->first();
 
-        if ($existing && $existing->status === CashRegisterClosure::STATUS_CLOSED) {
-            return back()->with('error', 'La caisse de cette agence est déjà clôturée (Z) pour cette date.');
-        }
-
         $addedFunds = (int) ($validated['added_funds'] ?? 0);
         $newOrigin = trim((string) ($validated['added_funds_origin'] ?? ''));
+
+        if ($existing && $existing->status === CashRegisterClosure::STATUS_CLOSED) {
+            if (! $request->boolean('reopen')) {
+                return back()->with('error', 'La caisse de cette agence est déjà clôturée (Z) pour cette date. Utilisez « Rouvrir la caisse (Nouvelle vacation) ».');
+            }
+
+            $history = is_array($existing->vacation_history) ? $existing->vacation_history : [];
+            $history[] = [
+                'vacation' => ((int) ($existing->reopen_count ?? 0)) + 1,
+                'opened_at' => $existing->opened_at?->format('H:i'),
+                'closed_at' => $existing->closed_at?->format('H:i'),
+                'opening_float' => (int) $existing->opening_float,
+                'expected_cash' => (int) $existing->expected_cash,
+                'counted_cash' => (int) ($existing->counted_cash ?? 0),
+                'cash_discrepancy' => (int) ($existing->cash_discrepancy ?? 0),
+                'total_amount' => (int) ($existing->total_amount ?? 0),
+                'notes' => $existing->notes,
+            ];
+
+            $afternoonStart = (int) $validated['opening_float'];
+            $morningNetCash = (int) ($existing->cash_total ?? 0) - (int) ($existing->expenses_cash_total ?? 0);
+            $effectiveBaseOpeningFloat = max(0, $afternoonStart - $morningNetCash) + $addedFunds;
+            $existingOrigin = trim((string) ($existing->added_funds_origin ?? ''));
+            $combinedOrigin = trim(implode(' · ', array_filter([$existingOrigin, $newOrigin])));
+
+            $reopenPayload = [
+                'status' => CashRegisterClosure::STATUS_OPEN,
+                'opened_by' => $user->id,
+                'closed_by' => $user->id,
+                'opened_at' => now(),
+                'closed_at' => null,
+                'opening_float' => $effectiveBaseOpeningFloat,
+                'notes' => $validated['notes'] ?? null,
+            ];
+
+            if (Schema::hasColumn('cash_register_closures', 'added_funds')) {
+                $reopenPayload['added_funds'] = (int) ($existing->added_funds ?? 0) + $addedFunds;
+            }
+            if (Schema::hasColumn('cash_register_closures', 'added_funds_origin')) {
+                $reopenPayload['added_funds_origin'] = $combinedOrigin !== '' ? mb_substr($combinedOrigin, 0, 255) : null;
+            }
+            if (Schema::hasColumn('cash_register_closures', 'reopen_count')) {
+                $reopenPayload['reopen_count'] = ((int) ($existing->reopen_count ?? 0)) + 1;
+            }
+            if (Schema::hasColumn('cash_register_closures', 'vacation_history')) {
+                $reopenPayload['vacation_history'] = $history;
+            }
+
+            $existing->update($reopenPayload);
+
+            return back()->with('success', 'Caisse rouverte (nouvelle vacation) avec solde de reprise de '.number_format($afternoonStart + $addedFunds, 0, ',', ' ').' FCFA.');
+        }
+
         $isAddingToOpen = $existing && $existing->status === CashRegisterClosure::STATUS_OPEN;
 
         if ($isAddingToOpen) {

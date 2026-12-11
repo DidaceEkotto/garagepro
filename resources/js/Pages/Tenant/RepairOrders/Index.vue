@@ -101,6 +101,7 @@ const createForm = useForm({
     assigned_mechanic_id: '',
     customer_complaint: '',
     work_description: '',
+    vat_rate: 0,
     opened_at: new Date().toISOString().slice(0, 10),
     vehicle_brand: '',
     vehicle_vin: '',
@@ -298,11 +299,25 @@ function tstTotal(order) {
     return (order?.tst_lines ?? []).reduce((acc, t) => acc + Number(t.amount || 0), 0);
 }
 
+function astTotal(order) {
+    return (order?.ast_lines ?? []).reduce(
+        (acc, a) => acc + Math.max(1, Number(a.quantity || 1)) * Number(a.unit_price || 0),
+        0
+    );
+}
+
+function effectiveOrderVatRate(order) {
+    if (order?.vat_rate !== null && order?.vat_rate !== undefined && order?.vat_rate !== '') {
+        return Number(order.vat_rate);
+    }
+    return Number(props.vatRate || 0);
+}
+
 function orderPreviewTotals(order) {
-    const ht = partsTotal(order) + tstTotal(order) + laborTotal(order) + pfAmount(order);
+    const ht = partsTotal(order) + tstTotal(order) + astTotal(order) + laborTotal(order) + pfAmount(order);
     const discount = Number(order?.discount_amount || 0);
     const netHt = Math.max(0, ht - discount);
-    const vat = Math.round((netHt * Number(props.vatRate || 0)) / 100);
+    const vat = Math.round((netHt * effectiveOrderVatRate(order)) / 100);
     return { ht, discount, netHt, vat, ttc: netHt + vat };
 }
 
@@ -330,8 +345,10 @@ function closeOrderAction(order) {
         onConfirm: () => router.post(`/ordres-reparation/${order.id}/cloturer`, {}, {
             preserveScroll: true,
             onSuccess: () => {
-                const refreshed = (props.repairOrders?.data ?? []).find((x) => x.id === order.id) || { ...order, status: 'cloture' };
-                openPreviewModal(refreshed);
+                setTimeout(() => {
+                    const refreshed = (props.repairOrders?.data ?? []).find((x) => x.id === order.id) || { ...order, status: 'cloture' };
+                    openPreviewModal(refreshed);
+                }, 320);
             },
         }),
     });
@@ -431,27 +448,34 @@ function submitTask() {
                         <tbody>
                             <tr v-for="o in repairOrders.data" :key="o.id">
                                 <td class="fw-bold">
-                                    <div>{{ o.order_number }}</div>
+                                    <Link :href="`/ordres-reparation/${o.id}`" class="text-decoration-none text-primary d-block">
+                                        {{ o.order_number }}
+                                    </Link>
                                     <span class="badge mt-1" :class="o.order_type === 'comptoir' ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-light text-secondary border'">
                                         {{ o.order_type === 'comptoir' ? 'Comptoir (Vente externe)' : 'Atelier' }}
                                     </span>
                                 </td>
                                 <td>
-                                    <div class="fw-semibold">
-                                        {{ o.customer?.name }}
-                                        <span v-if="o.customer?.billing_code" class="badge bg-primary-subtle text-primary ms-1">{{ o.customer.billing_code }}</span>
-                                    </div>
-                                    <div v-if="o.order_type === 'comptoir'" class="small text-muted">
-                                        Vente de pièces comptoir (sans véhicule)
-                                    </div>
-                                    <div v-else-if="o.vehicle" class="small text-muted">
-                                        {{ o.vehicle?.license_plate }}
-                                        <span v-if="o.vehicle?.brand || o.vehicle?.model">· {{ [o.vehicle?.brand, o.vehicle?.model].filter(Boolean).join(' ') }}</span>
-                                    </div>
-                                    <div v-else class="small text-muted fst-italic">Véhicule à définir</div>
-                                    <div v-if="o.customer_complaint" class="small text-info-emphasis mt-1">
-                                        <i class="bi bi-chat-left-text me-1"></i>{{ o.customer_complaint }}
-                                    </div>
+                                    <Link :href="`/ordres-reparation/${o.id}`" class="text-decoration-none text-dark d-block">
+                                        <div class="fw-semibold">
+                                            {{ o.customer?.name }}
+                                            <span v-if="o.customer?.billing_code" class="badge bg-primary-subtle text-primary ms-1">{{ o.customer.billing_code }}</span>
+                                        </div>
+                                        <div v-if="o.owner_name || o.owner_customer?.name" class="small text-primary">
+                                            Propriétaire : <strong>{{ o.owner_name || o.owner_customer?.name }}</strong>
+                                        </div>
+                                        <div v-if="o.order_type === 'comptoir'" class="small text-muted">
+                                            Vente de pièces comptoir (sans véhicule)
+                                        </div>
+                                        <div v-else-if="o.vehicle" class="small text-muted">
+                                            {{ o.vehicle?.license_plate }}
+                                            <span v-if="o.vehicle?.brand || o.vehicle?.model">· {{ [o.vehicle?.brand, o.vehicle?.model].filter(Boolean).join(' ') }}</span>
+                                        </div>
+                                        <div v-else class="small text-muted fst-italic">Véhicule à définir</div>
+                                        <div v-if="o.work_description || o.customer_complaint" class="small text-info-emphasis mt-1">
+                                            <i class="bi bi-card-text me-1"></i>{{ o.work_description || o.customer_complaint }}
+                                        </div>
+                                    </Link>
                                 </td>
                                 <td>{{ o.mechanic?.name ?? 'Non affecté' }}</td>
                                 <td>
@@ -820,12 +844,22 @@ function submitTask() {
                         </select>
                     </div>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label small">Mécanicien (facultatif)</label>
-                    <select v-model="createForm.assigned_mechanic_id" class="form-select">
-                        <option value="">-- À affecter plus tard --</option>
-                        <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
-                    </select>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small">Mécanicien (facultatif)</label>
+                        <select v-model="createForm.assigned_mechanic_id" class="form-select">
+                            <option value="">-- À affecter plus tard --</option>
+                            <option v-for="m in mechanics" :key="m.id" :value="m.id">{{ m.name }}</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Date de l'OR</label>
+                        <input v-model="createForm.opened_at" type="date" class="form-control" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small">TVA (%) <button type="button" class="btn btn-link btn-sm p-0 ms-1" @click="createForm.vat_rate = createForm.vat_rate === 0 ? (vatRate || 19.25) : 0">{{ createForm.vat_rate === 0 ? '+ TVA' : '0%' }}</button></label>
+                        <input v-model.number="createForm.vat_rate" type="number" min="0" max="100" step="0.25" class="form-control" />
+                    </div>
                 </div>
 
                 <!-- Informations véhicule à l'ouverture de l'OR -->
@@ -878,15 +912,11 @@ function submitTask() {
                             <label class="form-label small">Immatriculation</label>
                             <input v-model="createForm.vehicle_license_plate" type="text" class="form-control form-control-sm" placeholder="LT 123 AB" />
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label small">Date de l'OR</label>
-                            <input v-model="createForm.opened_at" type="date" class="form-control form-control-sm" />
-                        </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small">Kilométrage actuel (km)</label>
                             <input v-model.number="createForm.vehicle_mileage" type="number" min="0" class="form-control form-control-sm" placeholder="Ex: 85000" />
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small">1ère mise en circulation</label>
                             <input v-model="createForm.vehicle_first_registration_date" type="date" class="form-control form-control-sm" />
                         </div>
@@ -930,16 +960,19 @@ function submitTask() {
                 <div class="border rounded p-3 bg-light mb-3 small">
                     <div class="row g-2">
                         <div class="col-md-6">
-                            <div><strong>DOIT (Client facturé) :</strong> {{ previewOrder.customer?.name }}</div>
-                            <div v-if="previewOrder.owner_name || previewOrder.owner_customer?.name"><strong>Propriétaire du véhicule :</strong> {{ previewOrder.owner_name || previewOrder.owner_customer?.name }}</div>
-                            <div><strong>Tél :</strong> {{ previewOrder.customer?.phone || '—' }}</div>
-                            <div><strong>Agence :</strong> {{ previewOrder.agency?.name }} <span v-if="previewOrder.agency?.code">({{ previewOrder.agency.code }})</span></div>
+                            <div><strong>DOIT :</strong> {{ previewOrder.customer?.name }}</div>
+                            <div v-if="previewOrder.customer?.billing_code"><strong>Code comptable :</strong> {{ previewOrder.customer.billing_code }}</div>
+                            <div v-if="previewOrder.owner_name || previewOrder.owner_customer?.name"><strong>Propriétaire :</strong> {{ previewOrder.owner_name || previewOrder.owner_customer?.name }}</div>
+                            <div><strong>Date :</strong> {{ previewOrder.created_at ? new Date(previewOrder.created_at).toLocaleDateString('fr-FR') : '—' }}</div>
+                            <div><strong>N° Tél :</strong> {{ previewOrder.customer?.whatsapp_phone || previewOrder.customer?.phone || '—' }}</div>
+                            <div><strong>Kilométrage :</strong> {{ previewOrder.vehicle?.mileage ? `${new Intl.NumberFormat('fr-FR').format(previewOrder.vehicle.mileage)} km` : '—' }}</div>
                         </div>
                         <div class="col-md-6">
-                            <div><strong>Désignation / Marque :</strong> {{ previewOrder.vehicle?.brand || '—' }} {{ previewOrder.vehicle?.model || '' }}</div>
-                            <div><strong>Immatriculation :</strong> {{ previewOrder.vehicle?.license_plate || '—' }}</div>
+                            <div><strong>Agence :</strong> {{ previewOrder.agency?.name }} <span v-if="previewOrder.agency?.code">({{ previewOrder.agency.code }})</span></div>
+                            <div><strong>Désignation (Marque) :</strong> {{ previewOrder.vehicle?.brand || '—' }}</div>
+                            <div><strong>Type (Modèle) :</strong> {{ previewOrder.vehicle?.model || '—' }}</div>
                             <div><strong>Châssis (VIN) :</strong> {{ previewOrder.vehicle?.vin || '—' }}</div>
-                            <div><strong>Kilométrage :</strong> {{ previewOrder.vehicle?.mileage ? `${previewOrder.vehicle.mileage} km` : '—' }}</div>
+                            <div><strong>Immatriculation :</strong> {{ previewOrder.vehicle?.license_plate || '—' }}</div>
                         </div>
                     </div>
                     <div v-if="previewOrder.work_description || previewOrder.customer_complaint" class="mt-2 pt-2 border-top" style="white-space: pre-line;">
@@ -973,6 +1006,13 @@ function submitTask() {
                                 <td class="text-end">{{ fmtMoney(tst.amount) }}</td>
                                 <td class="text-end fw-semibold">{{ fmtMoney(tst.amount) }}</td>
                             </tr>
+                            <tr v-for="(ast, i) in (previewOrder.ast_lines ?? [])" :key="`a-${i}`">
+                                <td>AST{{ i + 1 }}</td>
+                                <td>{{ ast.description }}</td>
+                                <td class="text-center">{{ ast.quantity }}</td>
+                                <td class="text-end">{{ fmtMoney(ast.unit_price) }}</td>
+                                <td class="text-end fw-semibold">{{ fmtMoney((ast.quantity || 1) * (ast.unit_price || 0)) }}</td>
+                            </tr>
                             <tr v-for="(lab, i) in (previewOrder.labor_lines ?? [])" :key="`l-${i}`">
                                 <td>MO{{ i + 1 }}</td>
                                 <td>{{ lab.description }}</td>
@@ -994,7 +1034,7 @@ function submitTask() {
                 <div class="text-end small mb-3">
                     <div><strong>MONTANT TOTAL HORS TAXES :</strong> {{ fmtMoney(orderPreviewTotals(previewOrder).ht) }}</div>
                     <div v-if="orderPreviewTotals(previewOrder).discount > 0"><strong>REMISE :</strong> -{{ fmtMoney(orderPreviewTotals(previewOrder).discount) }}</div>
-                    <div><strong>TVA ({{ vatRate }}%) :</strong> {{ fmtMoney(orderPreviewTotals(previewOrder).vat) }}</div>
+                    <div><strong>TVA ({{ effectiveOrderVatRate(previewOrder) }}%) :</strong> {{ fmtMoney(orderPreviewTotals(previewOrder).vat) }}</div>
                     <div class="fs-6 fw-bold text-primary mt-1">TOTAL TTC : {{ fmtMoney(orderPreviewTotals(previewOrder).ttc) }}</div>
                 </div>
 

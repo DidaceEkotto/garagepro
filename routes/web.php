@@ -470,6 +470,9 @@ Route::middleware(['tenant.auth', 'tenant.writable'])->group(function () {
         Route::delete('/ordres-reparation/{repairOrder}/main-doeuvre/{index}', [RepairOrderController::class, 'removeLaborLine'])->name('tenant.repair_orders.labor.destroy');
         Route::post('/ordres-reparation/{repairOrder}/tst', [RepairOrderController::class, 'addTstLine'])->name('tenant.repair_orders.tst.store');
         Route::delete('/ordres-reparation/{repairOrder}/tst/{index}', [RepairOrderController::class, 'removeTstLine'])->name('tenant.repair_orders.tst.destroy');
+        Route::post('/ordres-reparation/{repairOrder}/ast', [RepairOrderController::class, 'addAstLine'])->name('tenant.repair_orders.ast.store');
+        Route::delete('/ordres-reparation/{repairOrder}/ast/{index}', [RepairOrderController::class, 'removeAstLine'])->name('tenant.repair_orders.ast.destroy');
+        Route::patch('/ordres-reparation/{repairOrder}/tva', [RepairOrderController::class, 'updateVatRate'])->name('tenant.repair_orders.vat_rate');
         Route::post('/ordres-reparation/{repairOrder}/cloturer', [RepairOrderController::class, 'closeOrder'])->name('tenant.repair_orders.close');
         Route::post('/ordres-reparation/{repairOrder}/reouvrir', [RepairOrderController::class, 'reopenOrder'])->name('tenant.repair_orders.reopen');
 

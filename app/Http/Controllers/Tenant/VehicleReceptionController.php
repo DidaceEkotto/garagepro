@@ -162,7 +162,8 @@ class VehicleReceptionController extends Controller
         AuditLog::record('reception.created', subject: $reception, actor: $request->user('web'), tenantId: $tenantId, request: $request);
 
         return redirect()->route('tenant.receptions.index')
-            ->with('success', 'Réception du véhicule enregistrée avec succès.');
+            ->with('success', 'Réception du véhicule enregistrée avec succès.')
+            ->with('last_reception_id', $reception->id);
     }
 
     public function pdf(VehicleReception $reception, TenantContext $tenantContext): HttpResponse

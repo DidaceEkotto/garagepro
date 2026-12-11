@@ -50,11 +50,13 @@
         $typeOrder = [
             'piece' => 1,
             'consommable' => 2,
-            'sous_traitance' => 3,
-            'main_oeuvre' => 4,
-            'petite_fourniture' => 5,
+            'achat_sur_place' => 3,
+            'sous_traitance' => 4,
+            'main_oeuvre' => 5,
+            'petite_fourniture' => 6,
         ];
         $sortedItems = $quote->items->sortBy(fn ($item) => $typeOrder[$item->type] ?? 9)->values();
+        $ownerDisplay = $quote->owner_name ?: $quote->ownerCustomer?->name;
     @endphp
 
     <table class="top-header">
@@ -85,6 +87,10 @@
                 @if($quote->customer?->billing_code)
                     <div class="meta-row"><span class="meta-label">CODE FACTURATION :</span> {{ $quote->customer->billing_code }}</div>
                 @endif
+                @if($ownerDisplay)
+                    <div class="meta-row"><span class="meta-label">PROPRIÉTAIRE :</span> {{ $ownerDisplay }}</div>
+                @endif
+                <div class="meta-row"><span class="meta-label">DATE :</span> {{ $quote->created_at?->format('d/m/Y') ?? now()->format('d/m/Y') }}</div>
                 <div class="meta-row"><span class="meta-label">N° Tél :</span> {{ $quote->customer?->whatsapp_phone ?: ($quote->customer?->phone ?? '—') }}</div>
                 <div class="meta-row"><span class="meta-label">KILOMÉTRAGE :</span> {{ $quote->vehicle?->mileage ? number_format($quote->vehicle->mileage, 0, ',', ' ').' km' : '—' }}</div>
             </td>

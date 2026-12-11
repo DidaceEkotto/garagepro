@@ -103,6 +103,8 @@ class AccountingController extends Controller
                 'total_amount' => $totalRecipes,
                 'opened_at' => $closure?->opened_at?->format('H:i'),
                 'closed_at' => $closure?->closed_at?->format('H:i'),
+                'reopen_count' => (int) ($closure?->reopen_count ?? 0),
+                'vacation_history' => $closure?->vacation_history ?? [],
                 'notes' => $closure?->notes,
             ];
         })->values();

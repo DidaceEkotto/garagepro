@@ -33,10 +33,12 @@
         $partsTotal = (int) $order->stockMovements->sum(fn ($mv) => abs((int) $mv->quantity) * (int) ($mv->part?->selling_price ?? 0));
         $laborLines = is_array($order->labor_lines) ? $order->labor_lines : [];
         $tstLines = is_array($order->tst_lines) ? $order->tst_lines : [];
+        $astLines = is_array($order->ast_lines) ? $order->ast_lines : [];
         $laborTotal = (int) collect($laborLines)->sum(fn ($l) => (int) ($l['quantity'] ?? 1) * (int) ($l['unit_price'] ?? 0));
         $pfAmount = (int) round($laborTotal * 0.10);
         $tstTotal = (int) collect($tstLines)->sum(fn ($t) => (int) ($t['amount'] ?? 0));
-        $ht = $partsTotal + $tstTotal + $laborTotal + $pfAmount;
+        $astTotal = (int) collect($astLines)->sum(fn ($a) => (int) ($a['quantity'] ?? 1) * (int) ($a['unit_price'] ?? 0));
+        $ht = $partsTotal + $tstTotal + $astTotal + $laborTotal + $pfAmount;
         $discount = (int) ($order->discount_amount ?? 0);
         $netHt = max(0, $ht - $discount);
         $vat = (int) round(($netHt * $vatRate) / 100);
@@ -65,20 +67,23 @@
     <table class="meta-table">
         <tr>
             <td>
-                <div class="meta-row"><span class="meta-label">CLIENT FACTURÉ (DOIT) :</span> {{ $order->customer?->name ?? '—' }}</div>
+                <div class="meta-row"><span class="meta-label">DOIT :</span> {{ $order->customer?->name ?? '—' }}</div>
                 @if($order->customer?->billing_code)
-                    <div class="meta-row"><span class="meta-label">COMPTE COMPTABLE :</span> {{ $order->customer->billing_code }}</div>
+                    <div class="meta-row"><span class="meta-label">CODE COMPTABLE :</span> {{ $order->customer->billing_code }}</div>
                 @endif
-                <div class="meta-row"><span class="meta-label">TÉLÉPHONE :</span> {{ $order->customer?->phone ?? '—' }}</div>
                 @if($ownerDisplay)
-                    <div class="meta-row"><span class="meta-label">PROPRIÉTAIRE DU VÉHICULE :</span> {{ $ownerDisplay }}</div>
+                    <div class="meta-row"><span class="meta-label">PROPRIÉTAIRE :</span> {{ $ownerDisplay }}</div>
                 @endif
+                <div class="meta-row"><span class="meta-label">DATE :</span> {{ $order->created_at?->format('d/m/Y') ?? now()->format('d/m/Y') }}</div>
+                <div class="meta-row"><span class="meta-label">N° Tél :</span> {{ $order->customer?->whatsapp_phone ?: ($order->customer?->phone ?? '—') }}</div>
+                <div class="meta-row"><span class="meta-label">KILOMÉTRAGE :</span> {{ $order->vehicle?->mileage ? number_format($order->vehicle->mileage, 0, ',', ' ').' km' : '—' }}</div>
             </td>
             <td>
-                <div class="meta-row"><span class="meta-label">TYPE D'OR :</span> {{ $order->order_type === 'comptoir' ? 'Vente externe (Comptoir)' : 'Atelier' }}</div>
-                <div class="meta-row"><span class="meta-label">MARQUE / MODÈLE :</span> {{ trim(($order->vehicle?->brand ?? '').' '.($order->vehicle?->model ?? '')) ?: '—' }}</div>
-                <div class="meta-row"><span class="meta-label">IMMATRICULATION :</span> {{ $order->vehicle?->license_plate ?? '—' }}</div>
+                <div class="meta-row"><span class="meta-label">AGENCE :</span> {{ $order->agency?->name ?? '—' }}</div>
+                <div class="meta-row"><span class="meta-label">DÉSIGNATION (MARQUE) :</span> {{ $order->vehicle?->brand ?? '—' }}</div>
+                <div class="meta-row"><span class="meta-label">TYPE (MODÈLE) :</span> {{ $order->vehicle?->model ?? '—' }}</div>
                 <div class="meta-row"><span class="meta-label">CHÂSSIS (VIN) :</span> {{ $order->vehicle?->vin ?? '—' }}</div>
+                <div class="meta-row"><span class="meta-label">IMMATRICULATION :</span> {{ $order->vehicle?->license_plate ?? '—' }}</div>
             </td>
         </tr>
     </table>
@@ -122,6 +127,16 @@
                     <td class="text-center">1</td>
                     <td class="text-right">{{ number_format((int) ($tst['amount'] ?? 0), 0, ',', ' ') }}</td>
                     <td class="text-right">{{ number_format((int) ($tst['amount'] ?? 0), 0, ',', ' ') }}</td>
+                </tr>
+            @endforeach
+            @foreach($astLines as $idx => $ast)
+                @php $qty = (int) ($ast['quantity'] ?? 1); $pu = (int) ($ast['unit_price'] ?? 0); @endphp
+                <tr>
+                    <td>AST{{ $idx + 1 }}</td>
+                    <td>{{ $ast['description'] ?? 'Achat sur place' }}</td>
+                    <td class="text-center">{{ $qty }}</td>
+                    <td class="text-right">{{ number_format($pu, 0, ',', ' ') }}</td>
+                    <td class="text-right">{{ number_format($qty * $pu, 0, ',', ' ') }}</td>
                 </tr>
             @endforeach
             @foreach($laborLines as $idx => $lab)

@@ -10,6 +10,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 const props = defineProps({
     invoices: Object,
     overdueCount: { type: Number, default: 0 },
+    defaultVatRate: { type: Number, default: 19.25 },
     agencies: Array,
     customers: { type: Array, default: () => [] },
     repairOrders: Array,
@@ -69,6 +70,10 @@ function overdueDays(inv) {
 const invoiceForm = useForm({
     repair_order_id: props.repairOrders?.[0]?.id ?? '',
     type: 'facture',
+    issued_date: new Date().toISOString().slice(0, 10),
+    vat_rate: 0,
+    label: '',
+    owner_name: '',
     billing_code: '',
     payer_customer_id: '',
     deposit_deducted: 0,
@@ -77,6 +82,20 @@ const invoiceForm = useForm({
         { type: 'main_oeuvre', description: 'Prestation atelier', quantity: 1, unit_price: 50000 },
     ],
 });
+
+const selectedInvoiceRo = computed(() =>
+    (props.repairOrders ?? []).find((r) => Number(r.id) === Number(invoiceForm.repair_order_id)) ?? null
+);
+
+const invoiceSubtotalHt = computed(() =>
+    (invoiceForm.items ?? []).reduce((acc, it) => acc + Math.max(1, Number(it.quantity || 1)) * Number(it.unit_price || 0), 0)
+);
+const invoiceVatAmount = computed(() =>
+    Math.round((Math.max(0, invoiceSubtotalHt.value - Number(invoiceForm.discount_amount || 0)) * Number(invoiceForm.vat_rate || 0)) / 100)
+);
+const invoiceTotalTtc = computed(() =>
+    Math.max(0, invoiceSubtotalHt.value - Number(invoiceForm.discount_amount || 0)) + invoiceVatAmount.value
+);
 
 const matchedPayerByCode = computed(() => {
     const code = String(invoiceForm.billing_code || '').trim().toUpperCase();
@@ -88,8 +107,14 @@ watch(
     () => invoiceForm.repair_order_id,
     (roId) => {
         const ro = (props.repairOrders ?? []).find((r) => Number(r.id) === Number(roId));
+        if (ro) {
+            invoiceForm.vat_rate = (ro.vat_rate !== null && ro.vat_rate !== undefined && ro.vat_rate !== '') ? Number(ro.vat_rate) : 0;
+            invoiceForm.label = ro.work_description || ro.customer_complaint || '';
+            invoiceForm.owner_name = ro.owner_name || ro.owner_customer?.name || '';
+        }
         const movements = ro?.stock_movements ?? [];
         const tstLines = Array.isArray(ro?.tst_lines) ? ro.tst_lines : [];
+        const astLines = Array.isArray(ro?.ast_lines) ? ro.ast_lines : [];
         const laborLines = Array.isArray(ro?.labor_lines) ? ro.labor_lines : [];
         const laborSum = laborLines.reduce((acc, l) => acc + Math.max(1, Number(l.quantity || 1)) * Number(l.unit_price || 0), 0);
         const pfAmt = Number(ro?.petite_fourniture_amount || Math.round(laborSum * 0.1));
@@ -106,6 +131,12 @@ watch(
                 description: t.description || 'Travaux sous-traités (TST)',
                 quantity: 1,
                 unit_price: Number(t.amount || 0),
+            })),
+            ...astLines.map((a) => ({
+                type: 'achat_sur_place',
+                description: a.description || 'Achat sur place (AST)',
+                quantity: Math.max(1, Number(a.quantity || 1)),
+                unit_price: Number(a.unit_price || 0),
             })),
             ...laborLines.map((l) => ({
                 type: 'main_oeuvre',
@@ -343,18 +374,56 @@ function submitClosure() {
             </div>
         </div>
 
-        <StaticModal id="modalAddInvoice" title="Facturer un Ordre de Réparation">
+        <StaticModal id="modalAddInvoice" title="Facturer un Ordre de Réparation" size="modal-lg">
             <form @submit.prevent="createInvoice">
-                <div class="mb-3">
-                    <label class="form-label small">Ordre de réparation</label>
-                    <RepairOrderAutocomplete
-                        v-model="invoiceForm.repair_order_id"
-                        :repair-orders="repairOrders"
-                        value-field="id"
-                        placeholder="Rechercher un N° d'OR..."
-                        required
-                    />
+                <div class="row g-2 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">Ordre de réparation</label>
+                        <RepairOrderAutocomplete
+                            v-model="invoiceForm.repair_order_id"
+                            :repair-orders="repairOrders"
+                            value-field="id"
+                            placeholder="Rechercher un N° d'OR..."
+                            required
+                        />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Date de facture</label>
+                        <input v-model="invoiceForm.issued_date" type="date" class="form-control" required />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">
+                            TVA (%)
+                            <button type="button" class="btn btn-link btn-sm p-0 ms-1" @click="invoiceForm.vat_rate = 0">0% (Sans TVA)</button>
+                            <button type="button" class="btn btn-link btn-sm p-0 ms-1" @click="invoiceForm.vat_rate = defaultVatRate || 19.25">{{ defaultVatRate || 19.25 }}%</button>
+                        </label>
+                        <input v-model.number="invoiceForm.vat_rate" type="number" min="0" max="100" step="0.25" class="form-control" />
+                    </div>
                 </div>
+
+                <!-- En-tête unifié aperçu -->
+                <div v-if="selectedInvoiceRo" class="border rounded p-2 px-3 bg-light small mb-3">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <div><strong>DOIT :</strong> {{ selectedInvoiceRo.customer?.name }}</div>
+                            <div v-if="invoiceForm.owner_name"><strong>Propriétaire :</strong> {{ invoiceForm.owner_name }}</div>
+                            <div><strong>N° Tél :</strong> {{ selectedInvoiceRo.customer?.whatsapp_phone || selectedInvoiceRo.customer?.phone || '—' }}</div>
+                            <div><strong>Kilométrage :</strong> {{ selectedInvoiceRo.vehicle?.mileage ? `${new Intl.NumberFormat('fr-FR').format(selectedInvoiceRo.vehicle.mileage)} km` : '—' }}</div>
+                        </div>
+                        <div class="col-md-6">
+                            <div><strong>Agence :</strong> {{ selectedInvoiceRo.agency?.name || '—' }}</div>
+                            <div><strong>Désignation / Type :</strong> {{ selectedInvoiceRo.vehicle?.brand || '—' }} {{ selectedInvoiceRo.vehicle?.model || '' }}</div>
+                            <div><strong>Châssis (VIN) :</strong> {{ selectedInvoiceRo.vehicle?.vin || '—' }}</div>
+                            <div><strong>Immatriculation :</strong> {{ selectedInvoiceRo.vehicle?.license_plate || '—' }}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Libellé des travaux (facturé)</label>
+                    <textarea v-model="invoiceForm.label" rows="2" class="form-control form-control-sm" placeholder="Libellé affiché sur la facture..."></textarea>
+                </div>
+
                 <div class="mb-3 p-2 rounded border bg-light">
                     <label class="form-label small fw-semibold mb-1">Code de facturation / Client payeur (optionnel — si payeur différent)</label>
                     <div class="row g-2">
@@ -394,7 +463,7 @@ function submitClosure() {
                     <label class="form-label small">Désignation</label>
                     <input v-model="invoiceForm.items[0].description" type="text" class="form-control" required />
                 </div>
-                <div class="row g-2 mb-4">
+                <div class="row g-2 mb-3">
                     <div v-if="invoiceForm.items.length === 1" class="col-6">
                         <label class="form-label small">Montant HT (FCFA)</label>
                         <input v-model.number="invoiceForm.items[0].unit_price" type="number" min="0" class="form-control" required />
@@ -403,6 +472,11 @@ function submitClosure() {
                         <label class="form-label small">Acompte déduit</label>
                         <input v-model.number="invoiceForm.deposit_deducted" type="number" min="0" class="form-control" />
                     </div>
+                </div>
+                <div class="text-end small mb-3">
+                    <div><strong>Total HT :</strong> {{ new Intl.NumberFormat('fr-FR').format(invoiceSubtotalHt) }} FCFA</div>
+                    <div><strong>TVA ({{ invoiceForm.vat_rate || 0 }}%) :</strong> {{ new Intl.NumberFormat('fr-FR').format(invoiceVatAmount) }} FCFA</div>
+                    <div class="fs-6 fw-bold text-primary">Total TTC : {{ new Intl.NumberFormat('fr-FR').format(invoiceTotalTtc) }} FCFA</div>
                 </div>
                 <div class="d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>

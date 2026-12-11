@@ -21,9 +21,11 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -31,23 +33,25 @@ use Inertia\Response;
 
 class QuoteController extends Controller
 {
-    public function index(): Response
+    public function index(TenantContext $tenantContext): Response
     {
         $this->authorize('viewAny', Quote::class);
 
-        $quotes = Quote::with(['customer', 'vehicle', 'items'])
+        $quotes = Quote::with(['customer', 'ownerCustomer:id,name', 'vehicle', 'items'])
             ->latest()
             ->paginate(20);
 
         $quotes->getCollection()->each(fn (Quote $q) => $q->ensurePublicToken());
+        $tenant = $tenantContext->getTenant();
 
         return Inertia::render('Tenant/Quotes/Index', [
             'quotes' => $quotes,
-            'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'customers' => Customer::orderBy('name')->get(['id', 'name']),
-            'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model']),
+            'defaultVatRate' => (float) ($tenant?->vat_rate ?? 19.25),
+            'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
+            'customers' => Customer::orderBy('name')->get(['id', 'name', 'phone', 'billing_code']),
+            'vehicles' => Vehicle::orderBy('license_plate')->get(['id', 'customer_id', 'license_plate', 'brand', 'model', 'vin', 'mileage']),
             'repairOrders' => RepairOrder::orderByDesc('id')->get(['id', 'order_number', 'customer_id', 'vehicle_id']),
-            'parts' => Part::orderBy('name')->get(['id', 'name', 'selling_price']),
+            'parts' => Part::orderBy('name')->get(['id', 'sku', 'name', 'category', 'condition', 'selling_price', 'quantity_on_hand']),
         ]);
     }
 
@@ -107,10 +111,33 @@ class QuoteController extends Controller
         $tenant = $tenantContext->getTenant();
 
         $quote = DB::transaction(function () use ($data, $tenant, $sequences) {
+            $vatRate = array_key_exists('vat_rate', $data) && $data['vat_rate'] !== null
+                ? round((float) $data['vat_rate'], 2)
+                : (float) $tenant->vat_rate;
+
+            $ownerPayload = [];
+            if (Schema::hasColumn('quotes', 'owner_customer_id')) {
+                $ownerPayload['owner_customer_id'] = ! empty($data['owner_customer_id']) ? (int) $data['owner_customer_id'] : null;
+            }
+            if (Schema::hasColumn('quotes', 'owner_name')) {
+                $ownerName = trim((string) ($data['owner_name'] ?? ''));
+                if ($ownerName === '' && ! empty($data['owner_customer_id'])) {
+                    $ownerName = (string) (Customer::where('id', (int) $data['owner_customer_id'])->value('name') ?? '');
+                }
+                $ownerPayload['owner_name'] = $ownerName !== '' ? $ownerName : null;
+            }
+
+            if (! empty($data['vehicle_mileage']) && ! empty($data['vehicle_id'])) {
+                Vehicle::where('id', (int) $data['vehicle_id'])
+                    ->where(fn ($q) => $q->whereNull('mileage')->orWhere('mileage', '<', (int) $data['vehicle_mileage']))
+                    ->update(['mileage' => (int) $data['vehicle_mileage']]);
+            }
+
             $quote = Quote::create([
                 'tenant_id' => $tenant->id,
                 'agency_id' => $data['agency_id'],
                 'customer_id' => $data['customer_id'],
+                ...$ownerPayload,
                 'vehicle_id' => $data['vehicle_id'],
                 'repair_order_id' => $data['repair_order_id'] ?? null,
                 'quote_number' => $sequences->nextQuoteNumber($tenant->id),
@@ -120,11 +147,16 @@ class QuoteController extends Controller
                 'sent_at' => now(),
                 'auto_reminded_at' => null,
                 'valid_until' => $data['valid_until'] ?? now()->addDays(15),
-                'vat_rate' => $tenant->vat_rate,
+                'vat_rate' => $vatRate,
                 'discount_amount' => $data['discount_amount'] ?? 0,
                 'deposit_required' => $data['deposit_required'] ?? 0,
                 'notes' => $data['notes'] ?? null,
             ]);
+
+            if (! empty($data['issued_date'])) {
+                $quote->created_at = Carbon::parse($data['issued_date'])->setTimeFrom(now());
+                $quote->saveQuietly();
+            }
 
             foreach ($data['items'] as $item) {
                 QuoteItem::create([
@@ -177,11 +209,12 @@ class QuoteController extends Controller
 
         $validated = $request->validate([
             'label' => ['nullable', 'string', 'max:2000'],
+            'vat_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'discount_amount' => ['nullable', 'integer', 'min:0'],
             'deposit_required' => ['nullable', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance', 'petite_fourniture'])],
+            'items.*.type' => ['required', Rule::in(['main_oeuvre', 'piece', 'consommable', 'sous_traitance', 'achat_sur_place', 'petite_fourniture'])],
             'items.*.part_condition' => ['nullable', 'string', 'max:40'],
             'items.*.urgency' => ['nullable', Rule::in(['urgent', 'recommande', 'optionnel'])],
             'items.*.availability_status' => ['nullable', Rule::in(['D', 'EC', 'T', 'N'])],
@@ -214,6 +247,7 @@ class QuoteController extends Controller
             $quote->update([
                 'version' => ((int) $quote->version) + 1,
                 'label' => $validated['label'] ?? $quote->label,
+                'vat_rate' => array_key_exists('vat_rate', $validated) && $validated['vat_rate'] !== null ? round((float) $validated['vat_rate'], 2) : $quote->vat_rate,
                 'status' => Quote::STATUS_SENT,
                 'sent_at' => now(),
                 'auto_reminded_at' => null,
@@ -457,7 +491,7 @@ class QuoteController extends Controller
     {
         $this->authorize('view', $quote);
 
-        $quote->load(['customer', 'vehicle', 'agency', 'items']);
+        $quote->load(['customer', 'ownerCustomer', 'vehicle', 'agency', 'items']);
 
         $signatureDataUri = null;
         if ($quote->client_signature_path && Storage::disk('public')->exists($quote->client_signature_path)) {
